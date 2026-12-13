@@ -1,0 +1,32 @@
+# Text files use LF so Windows and Linux checkouts match.
+* text=auto eol=lf
+
+*.gd text eol=lf
+*.tscn text eol=lf
+*.tres text eol=lf
+*.godot text eol=lf
+*.cfg text eol=lf
+*.md text eol=lf
+*.svg text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.txt text eol=lf
+*.uid text eol=lf
+
+# Binary assets. Git LFS is intentionally not used: stage 0 has no large
+# binaries, and MagicaVoxel sources are expected to stay well under GitHub's
+# 100 MB file limit. Revisit LFS before adding packs of audio or high-res art.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.vox binary
+*.ttf binary
+*.otf binary
+*.exe binary
+*.pck binary
+*.zip binary
+*.ico binary

@@ -1,0 +1,191 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+# Tag pushes are excluded so the rolling `latest` release cannot retrigger this
+# workflow. Job permissions replace these defaults.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Import, test, export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # A same-repo pull request already ran on the branch push.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl unzip zip \
+            libfontconfig1 libx11-6 libxcursor1 libxinerama1 \
+            libxrandr2 libxi6 libgl1 libxext6 libxrender1 \
+            libxfixes3 libxkbcommon0
+
+      - name: Install Godot
+        run: |
+          set -euo pipefail
+          tag=$(tr -d '[:space:]' < .godot-version)
+          template_version=${tag/-/.}
+          base="https://github.com/godotengine/godot/releases/download/${tag}"
+          dist="${RUNNER_TEMP}/godot-dist"
+          mkdir -p "$dist"
+          curl -fL --retry 3 -o "$dist/SHA512-SUMS.txt" "$base/SHA512-SUMS.txt"
+          curl -fL --retry 3 -o "$dist/Godot_v${tag}_linux.x86_64.zip" "$base/Godot_v${tag}_linux.x86_64.zip"
+          curl -fL --retry 3 -o "$dist/Godot_v${tag}_export_templates.tpz" "$base/Godot_v${tag}_export_templates.tpz"
+          (
+            cd "$dist"
+            grep -F " Godot_v${tag}_linux.x86_64.zip" SHA512-SUMS.txt | sha512sum -c -
+            grep -F " Godot_v${tag}_export_templates.tpz" SHA512-SUMS.txt | sha512sum -c -
+          )
+          unzip -q -o "$dist/Godot_v${tag}_linux.x86_64.zip" -d "$dist/editor"
+          mkdir -p "$HOME/.local/bin"
+          install -m 0755 "$dist/editor/Godot_v${tag}_linux.x86_64" "$HOME/.local/bin/godot"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          reported=$(godot --version)
+          case "$reported" in
+            "${template_version}"*) ;;
+            *)
+              echo "Godot binary reports ${reported}, pin is ${tag}"
+              exit 1
+              ;;
+          esac
+          mkdir -p "${HOME}/.local/share/godot/export_templates/${template_version}"
+          unzip -q -o "$dist/Godot_v${tag}_export_templates.tpz" -d "$dist/templates"
+          cp -a "$dist/templates/templates/." "${HOME}/.local/share/godot/export_templates/${template_version}/"
+          test -f "${HOME}/.local/share/godot/export_templates/${template_version}/web_nothreads_release.zip"
+          test -f "${HOME}/.local/share/godot/export_templates/${template_version}/windows_release_x86_64.exe"
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Smoke test
+        run: godot --headless --path . --script res://tests/smoke.gd
+
+      - name: Export Windows
+        run: |
+          set -euo pipefail
+          mkdir -p build/windows
+          godot --headless --path . --export-release "Windows Desktop" "$PWD/build/windows/TANKI.exe"
+          test -f build/windows/TANKI.exe
+          test -f build/windows/TANKI.pck
+          (cd build/windows && zip -r -9 ../TANKI-windows-x86_64.zip .)
+          test -s build/TANKI-windows-x86_64.zip
+
+      - name: Export Web
+        run: |
+          set -euo pipefail
+          mkdir -p build/web
+          godot --headless --path . --export-release "Web" "$PWD/build/web/index.html"
+          test -f build/web/index.html
+          test -f build/web/index.js
+          test -f build/web/index.wasm
+          test -f build/web/index.pck
+          if ! grep -q "const GODOT_THREADS_ENABLED = false;" build/web/index.html; then
+            echo "Web export must be single-threaded (GODOT_THREADS_ENABLED = false)."
+            exit 1
+          fi
+          if grep -q '"ensureCrossOriginIsolationHeaders":true' build/web/index.html; then
+            echo "Web export must not require COOP/COEP headers."
+            exit 1
+          fi
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tanki-windows-x86_64
+          path: build/TANKI-windows-x86_64.zip
+          if-no-files-found: error
+
+      - name: Upload Web artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tanki-web
+          path: build/web/
+          if-no-files-found: error
+
+  pages:
+    name: GitHub Pages
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+      actions: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download web build
+        uses: actions/download-artifact@v8
+        with:
+          name: tanki-web
+          path: web
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+  release:
+    name: Windows prerelease
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download Windows zip
+        uses: actions/download-artifact@v8
+        with:
+          name: tanki-windows-x86_64
+          path: dist
+
+      - name: Publish rolling prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip=dist/TANKI-windows-x86_64.zip
+          test -s "$zip"
+          notes=$(printf '%s\n\n%s\n\n%s\n\n%s\n' \
+            "Automatyczny build Windows x86_64 z gałęzi main." \
+            "To prerelease latest: adres pliku się nie zmienia, CI podmienia zip." \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/TANKI-windows-x86_64.zip" \
+            "Commit: ${GITHUB_SHA}")
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload latest "$zip" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --prerelease --title "latest" --notes "$notes" --target "$GITHUB_SHA"
+          else
+            gh release create latest "$zip" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --title "latest" \
+              --notes "$notes"
+          fi
+          # Keep the tag on this commit when GitHub allows the token to move it.
+          # A failed move does not fail the job: the zip URL is already stable.
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/latest" \
+            -f sha="$GITHUB_SHA" || echo "Tag latest was not moved; the download URL is unchanged."
