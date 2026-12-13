@@ -1,0 +1,221 @@
+class_name ChunkMesher
+extends RefCounted
+## Greedy-meshed faces with per-vertex ambient occlusion.
+## `build` samples a callable once into a padded volume, then the hot loop
+## reads that volume. Callers that already have a volume use `build_from_volume`.
+
+
+static func volume_index(dims: Vector3i, x: int, y: int, z: int) -> int:
+	return x + dims.x * (y + dims.y * z)
+
+
+static func build(sample: Callable, origin: Vector3i, size: Vector3i, type_id: int, tile_size: float) -> ArrayMesh:
+	var dims := size + Vector3i(2, 2, 2)
+	var volume := PackedByteArray()
+	volume.resize(dims.x * dims.y * dims.z)
+	for z in dims.z:
+		for y in dims.y:
+			for x in dims.x:
+				var world: Vector3i = origin + Vector3i(x - 1, y - 1, z - 1)
+				volume[volume_index(dims, x, y, z)] = int(sample.call(world))
+	return build_from_volume(volume, dims, origin, size, type_id, tile_size)
+
+
+static func build_from_volume(
+	volume: PackedByteArray,
+	dims: Vector3i,
+	origin: Vector3i,
+	size: Vector3i,
+	type_id: int,
+	tile_size: float,
+) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var directions: Array[Vector3i] = [
+		Vector3i(1, 0, 0), Vector3i(-1, 0, 0),
+		Vector3i(0, 1, 0), Vector3i(0, -1, 0),
+		Vector3i(0, 0, 1), Vector3i(0, 0, -1),
+	]
+	var volume_origin := origin - Vector3i.ONE
+	for normal in directions:
+		_mesh_direction(volume, dims, volume_origin, size, type_id, tile_size, normal, verts, normals, colors, indices)
+	if indices.is_empty():
+		return null
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+static func _mesh_direction(
+	volume: PackedByteArray,
+	dims: Vector3i,
+	volume_origin: Vector3i,
+	size: Vector3i,
+	type_id: int,
+	tile_size: float,
+	normal: Vector3i,
+	verts: PackedVector3Array,
+	normals: PackedVector3Array,
+	colors: PackedColorArray,
+	indices: PackedInt32Array,
+) -> void:
+	var axis := _axis(normal)
+	var u_axis := (axis + 1) % 3
+	var v_axis := (axis + 2) % 3
+	var u_size: int = size[u_axis]
+	var v_size: int = size[v_axis]
+	for slice in size[axis]:
+		var mask := PackedByteArray()
+		mask.resize(u_size * v_size)
+		for u in u_size:
+			for v in v_size:
+				var cell := _compose(axis, slice + 1, u_axis, u + 1, v_axis, v + 1)
+				if _at(volume, dims, cell) != type_id:
+					continue
+				if _at(volume, dims, cell + normal) != WorldMap.Type.EMPTY:
+					continue
+				mask[u * v_size + v] = 1
+		var used := PackedByteArray()
+		used.resize(u_size * v_size)
+		for u in u_size:
+			for v in v_size:
+				var start := u * v_size + v
+				if mask[start] == 0 or used[start] != 0:
+					continue
+				var width := 1
+				while v + width < v_size and mask[u * v_size + v + width] != 0 and used[u * v_size + v + width] == 0:
+					width += 1
+				var height := 1
+				while u + height < u_size:
+					var row_ok := true
+					for k in width:
+						var idx := (u + height) * v_size + v + k
+						if mask[idx] == 0 or used[idx] != 0:
+							row_ok = false
+							break
+					if not row_ok:
+						break
+					height += 1
+				for uu in height:
+					for vv in width:
+						used[(u + uu) * v_size + v + vv] = 1
+				_emit_quad(volume, dims, volume_origin, axis, slice, u_axis, v_axis, u, v, height, width, normal, tile_size, verts, normals, colors, indices)
+
+
+static func _emit_quad(
+	volume: PackedByteArray,
+	dims: Vector3i,
+	volume_origin: Vector3i,
+	axis: int,
+	slice: int,
+	u_axis: int,
+	v_axis: int,
+	u: int,
+	v: int,
+	u_len: int,
+	v_len: int,
+	normal: Vector3i,
+	tile_size: float,
+	verts: PackedVector3Array,
+	normals: PackedVector3Array,
+	colors: PackedColorArray,
+	indices: PackedInt32Array,
+) -> void:
+	var outward := slice + 1 + (1 if normal[axis] > 0 else 0)
+	var c0 := _compose(axis, outward, u_axis, u + 1, v_axis, v + 1)
+	var c1 := _compose(axis, outward, u_axis, u + 1, v_axis, v + 1 + v_len)
+	var c2 := _compose(axis, outward, u_axis, u + 1 + u_len, v_axis, v + 1 + v_len)
+	var c3 := _compose(axis, outward, u_axis, u + 1 + u_len, v_axis, v + 1)
+	var corners: Array[Vector3i] = [c0, c1, c2, c3]
+	var world_n := Vector3(normal)
+	var p0 := Vector3(volume_origin + c0) * tile_size
+	var p1 := Vector3(volume_origin + c1) * tile_size
+	var p2 := Vector3(volume_origin + c2) * tile_size
+	if (p1 - p0).cross(p2 - p0).dot(world_n) < 0.0:
+		corners = [c0, c3, c2, c1]
+	var qmin := corners[0]
+	var qmax := corners[0]
+	for corner in corners:
+		qmin = qmin.min(corner)
+		qmax = qmax.max(corner)
+	var base := verts.size()
+	var cell := _compose(axis, slice, u_axis, u, v_axis, v)
+	var world_cell := (volume_origin + Vector3i.ONE) + cell
+	var variation := 0.9 + 0.1 * float(WorldMap.hash4(world_cell.x, world_cell.y, world_cell.z, _salt(normal)) % 8) / 8.0
+	for i in 4:
+		var ao := _vertex_ao(volume, dims, corners[i], normal, qmin, qmax)
+		verts.append(Vector3(volume_origin + corners[i]) * tile_size)
+		normals.append(world_n)
+		var shade: float = (0.45 + 0.55 * (ao / 3.0)) * variation
+		colors.append(Color(shade, shade, shade))
+	indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+
+static func _vertex_ao(
+	volume: PackedByteArray,
+	dims: Vector3i,
+	vertex: Vector3i,
+	normal: Vector3i,
+	qmin: Vector3i,
+	qmax: Vector3i,
+) -> float:
+	var axis := _axis(normal)
+	var u_axis := (axis + 1) % 3
+	var v_axis := (axis + 2) % 3
+	var du := 0 if vertex[u_axis] == qmax[u_axis] and qmax[u_axis] != qmin[u_axis] else -1
+	var dv := 0 if vertex[v_axis] == qmax[v_axis] and qmax[v_axis] != qmin[v_axis] else -1
+	var side_u := _solid(volume, dims, _occluder(vertex, normal, u_axis, du, v_axis, 0))
+	var side_v := _solid(volume, dims, _occluder(vertex, normal, u_axis, 0, v_axis, dv))
+	var corner := _solid(volume, dims, _occluder(vertex, normal, u_axis, du, v_axis, dv))
+	if side_u and side_v:
+		return 0.0
+	return float(3 - int(side_u) - int(side_v) - int(corner))
+
+
+static func _occluder(vertex: Vector3i, normal: Vector3i, u_axis: int, du: int, v_axis: int, dv: int) -> Vector3i:
+	var cell := vertex
+	var axis := _axis(normal)
+	cell[axis] = vertex[axis] if normal[axis] > 0 else vertex[axis] - 1
+	cell[u_axis] = vertex[u_axis] + du
+	cell[v_axis] = vertex[v_axis] + dv
+	return cell
+
+
+static func _solid(volume: PackedByteArray, dims: Vector3i, cell: Vector3i) -> bool:
+	return _at(volume, dims, cell) != WorldMap.Type.EMPTY
+
+
+static func _at(volume: PackedByteArray, dims: Vector3i, cell: Vector3i) -> int:
+	if cell.x < 0 or cell.y < 0 or cell.z < 0:
+		return 0
+	if cell.x >= dims.x or cell.y >= dims.y or cell.z >= dims.z:
+		return 0
+	return int(volume[volume_index(dims, cell.x, cell.y, cell.z)])
+
+
+static func _salt(normal: Vector3i) -> int:
+	return normal.x + normal.y * 3 + normal.z * 5 + 7
+
+
+static func _axis(normal: Vector3i) -> int:
+	if normal.x != 0:
+		return 0
+	if normal.y != 0:
+		return 1
+	return 2
+
+
+static func _compose(axis: int, slice: int, u_axis: int, u: int, v_axis: int, v: int) -> Vector3i:
+	var cell := Vector3i.ZERO
+	cell[axis] = slice
+	cell[u_axis] = u
+	cell[v_axis] = v
+	return cell

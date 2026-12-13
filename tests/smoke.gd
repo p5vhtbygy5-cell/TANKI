@@ -1,7 +1,5 @@
 extends SceneTree
-## Headless stage-0 check. Run: godot --headless --path . --script res://tests/smoke.gd
-
-const TITLE := "TANKI – etap 0"
+## Headless project check. Run: godot --headless --path . --script res://tests/smoke.gd
 
 
 func _initialize() -> void:
@@ -42,6 +40,8 @@ func _run() -> void:
 		failures.append("export_presets.cfg is missing or empty")
 	elif not presets.contains("variant/thread_support=false") or presets.contains("variant/thread_support=true"):
 		failures.append("Web export must keep variant/thread_support=false")
+	if not bool(ProjectSettings.get_setting("input_devices/pointing/emulate_touch_from_mouse")):
+		failures.append("desktop must keep emulate_touch_from_mouse so phone controls can be tried with a mouse")
 
 	var packed := load("res://scenes/main.tscn") as PackedScene
 	if packed == null:
@@ -49,15 +49,17 @@ func _run() -> void:
 	else:
 		var instance := packed.instantiate()
 		root.add_child(instance)
-		var ground := instance.get_node_or_null("Ground") as MeshInstance3D
-		if ground == null or ground.mesh == null:
-			failures.append("Ground mesh is missing")
 		var sun := instance.get_node_or_null("Sun") as DirectionalLight3D
 		if sun == null:
 			failures.append("Sun light is missing")
-		var title := instance.get_node_or_null("Title") as Label3D
-		if title == null or title.text != TITLE:
-			failures.append("title label must read \"%s\"" % TITLE)
+		var tank := instance.get_node_or_null("Tank")
+		if tank == null or tank.get_child_count() == 0:
+			failures.append("Tank mesh is missing")
+		var chunks := instance.get_node_or_null("Chunks")
+		if chunks == null or chunks.get_child_count() == 0:
+			failures.append("Arena chunks were not meshed")
+		if instance.get_node_or_null("Title") != null:
+			failures.append("stage-0 title placeholder is still in the main scene")
 		instance.free()
 
 	if failures.is_empty():

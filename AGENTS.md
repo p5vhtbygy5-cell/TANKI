@@ -6,9 +6,9 @@ Read `docs/PLAN.md` and `docs/DESIGN.md` before changing the project. The plan i
 
 ## Stage discipline
 
-Work happens in approved stages only. Stage 0 (this skeleton, CI, and docs) is done when it lands on `main`. Do not start stage 1 or later until the owner explicitly approves that stage.
+Work happens in approved stages only. Stage 0 and stage 1 (the playable test arena) are on `main`. Do not start stage 2 or later until the owner explicitly approves that stage. Do not restore the stage-0 placeholder label.
 
-Later stages use a branch and a pull request. Do not commit the next stage straight to `main`.
+Stage 0 and stage 1 were committed on `main` so GitHub Pages and the rolling Windows prerelease update in the same delivery. Do not open the next stage on your own.
 
 If a task mixes the current stage with a later one, do the current stage only and say what you left out.
 
@@ -40,12 +40,13 @@ Player-facing proper names invented for TANKI stay original. "Battle City" and "
 ```bash
 godot --headless --path . --import
 godot --headless --path . --script res://tests/smoke.gd
+godot --headless --path . --script res://tests/stage1.gd
 mkdir -p build/windows build/web
 godot --headless --path . --export-release "Windows Desktop" build/windows/TANKI.exe
 godot --headless --path . --export-release "Web" build/web/index.html
 ```
 
-`tests/smoke.gd` prints `SMOKE_OK` and exits 0, or writes `SMOKE FAIL` lines and exits 1. Run it after import. A change that breaks import, the placeholder scene, Jolt, Forward+, the landscape lock, or the single-threaded web preset is not done.
+`tests/smoke.gd` prints `SMOKE_OK` and exits 0, or writes `SMOKE FAIL` lines and exits 1. `tests/stage1.gd` prints `STAGE1_OK`. Run both after import. A change that breaks import, the arena, Jolt, Forward+, the landscape lock, the single-threaded web preset, or the deterministic rubble rules is not done.
 
 CI (`.github/workflows/ci.yml`) runs that sequence on every push and pull request, uploads the Windows zip and the web folder, and on `main` publishes Pages plus the rolling `latest` prerelease. Do not enable web threads to "fix" a browser check.
 

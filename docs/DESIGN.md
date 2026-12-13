@@ -1,6 +1,6 @@
 # Projekt TANKI
 
-Ustalenia z briefu etapu 0. Ten dokument opisuje decyzje. Nie jest pozwoleniem, żeby je budować przed etapem z [PLAN.md](PLAN.md).
+Ustalenia z briefu. Ten dokument opisuje decyzje. Nie jest pozwoleniem, żeby budować rzeczy z późniejszego etapu w [PLAN.md](PLAN.md). Etap 1 (arena testowa) jest zrobiony. Etap 2 i dalsze czekają na osobną zgodę.
 
 ## Czym jest ta gra
 
@@ -52,13 +52,15 @@ Typy i ich rola w grze (własne reguły w duchu oryginału, nie skopiowane mapy)
 | Krzak | Zasłona. Czołg i pocisk przechodzą. |
 | Lód | Czołg się ślizga. |
 
-Bloki powstają w MagicaVoxel (`.vox`) i są importowane. Źródła trafią do `assets/voxels/` w etapie 2. W etapie 0 katalogu nie ma.
+Bloki powstają w MagicaVoxel (`.vox`) i są importowane. Źródła trafią do `assets/voxels/` w etapie 2. Etap 1 nie ma jeszcze katalogu kształtów: każdy blok w arenie jest pełną kostką 3×3×3. Maska 27 bitów na slot jest już w danych, więc etap 2 dokłada inne kształty (płyty, połówki, narożniki, kolumny, blanki, belki na więcej niż jednej komórce) bez wymiany siatki. Dekoracje z listy wyżej też są na etap 2.
+
+Podłoga areny to osobny typ, nie element katalogu. Stoi w warstwie bloków `y = 0`, nie pęka i nie jest wodą, krzakiem ani lodem.
 
 ## Gruz
 
 Trafiony blok rozpada się na kafelki. Kafelki lecą i **zostają na zawsze** jako gruz. Nie są efektem cząsteczkowym, który znika.
 
-Ustalona propozycja techniczna, do realizacji od etapu 1 (lot i zatrzymanie) i etapu 4 (zgodność klientów), nie w etapie 0:
+Zrobione w etapie 1 (lot i zatrzymanie). Zgodność klientów zostaje na etap 4:
 
 - Dane mapy są pocięte na chunki. Każdy blok ma maskę kafelek, które jeszcze stoją.
 - Statyczne chunki są greedy-meshed i mają vertex AO.
@@ -91,6 +93,33 @@ Kompresja tekstur ETC2/ASTC jest włączona z myślą o Androidzie. Windowsowy p
 
 Git LFS nie jest włączone. W etapie 0 nie ma dużych binariów. Pliki `.vox` tej skali mieszczą się w zwykłym gicie. LFS wraca do rozmowy, gdy pojawi się plik blisko limitu 100 MB albo ciężki pakiet dźwięku.
 
+## Etap 1 — jak się gra
+
+Arena testowa, około 13×13 bloków. Podłoga, ceglane ściany o wysokości 1–3 bloków w nierównym układzie, kilka słupów stali. Czołg gracza 1 jest żółto-złoty, złożony z własnych kostek. Nie jest kalką sprite’a z NES-a.
+
+Ruch jest w czterech kierunkach, jak w oryginale. Skręt wskakuje od razu w wybraną stronę, a kadłub dosuwa się do linii kafelka, żeby mieścił się w szczelinie. Kierunek jest liczony względem kamery: góra drążka i W jadą w głąb ekranu, wzdłuż najbliższej osi świata. Wieżyczka patrzy tam, gdzie kadłub. Nie kręci się na boki. Nowa oś to pochylenie lufy, mniej więcej od −18° do +50°, żeby pocisk trafiał wyższe albo niższe kafelki.
+
+Sterowanie, to samo w buildzie web (Safari na iPhonie) i na Windowsie:
+
+| | Jazda | Lufa | Strzał |
+| --- | --- | --- | --- |
+| Dotyk | lewy drążek, cztery strony | prawy drążek, góra i dół | duży przycisk PUUF |
+| Klawiatura i mysz | WASD albo strzałki | Q/F w dół, E/R w górę, także kółko myszy | spacja albo lewy przycisk |
+
+Na desktopie zostaje emulacja dotyku myszą, więc drążki da się sprawdzić bez telefonu. Licznik (FPS, lecące odłamki, kafelki gruzu) jest schowany. Otwiera go F3 albo przycisk DBG.
+
+Naraz leci jeden pocisk. Limit i krótki cooldown są stałymi, da się je zmienić w jednym miejscu. Pocisk leci prosto, razem z pochyleniem lufy. Trafienie w cegłę albo w gruz kasuje kafelki w małym promieniu (sąsiedztwo Czebyszewa 1), nie cały blok, chyba że trafiony kafelek jest środkiem pełnej kostki. Stal na razie nie pęka: zwykły pocisk rysuje iskrę i się odbija. Stal zacznie pękać dopiero po ulepszeniu czołgu, w późniejszym etapie. Podłoga nie pęka.
+
+Zniszczone kafelki lecą krótko jako ciała Jolt. Jest budżet aktywnych ciał. Fizyka jest tylko lotem. Miejsce, w którym kafelek zostaje, liczą reguły na liczbach całkowitych, te same przy tym samym trafieniu. Gruz kładzie się po otwartej stronie ściany, nie w głąb muru. Po locie kafelek wraca do danych chunka jako gruz. Gruz nie znika, stoi i da się o niego zawadzić. Drugi strzał widzi te pola już w danych, nawet zanim kostka wizualnie osiądzie, więc dwa wybuchy nie kładą dwóch kafelek w jednym polu.
+
+Przy strzale i przy trafieniu: błysk z lufy, pył, lekkie trzęsienie kamery. Dźwięku jeszcze nie ma. Jest zaczep `Sound.play`, żeby etap 5 podłączył własne sample bez ruszania miejsc wywołania.
+
+Na Windowsie (Forward+) są miękkie cienie, ambient occlusion i lekka głębia ostrości. Build web zostaje przy Compatibility, jednym wątku, bez głębi ostrości i bez SSAO. Vertex AO i spoiny na ścianach są w obu.
+
+## Na później, nie w etapie 1
+
+Bonusy w duchu oryginału są zatwierdzone, ale jeszcze ich nie ma: hełm, łopata, zegar, granat, gwiazdka, życie. Grafika ma być własna, nie sprite z NES-a. Katalog kształtów, dekoracje, woda, krzak, lód, orzeł, AI, sieć, menu i dźwięk zostają przy swoich etapach.
+
 ## Czego ten dokument nie uruchamia
 
-Etap 0 nie zawiera czołgu, sterowania, strzału, bloków, orła, AI, serwera, menu ani dźwięku. Scena główna jest atrapą, żeby build miał co uruchomić.
+Etap 2 i dalsze nie są zaczęte. Atrapa z napisem „TANKI – etap 0” została zdjęta. Nie wraca.

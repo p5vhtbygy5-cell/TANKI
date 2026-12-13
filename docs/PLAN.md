@@ -1,6 +1,8 @@
 # Plan etapów TANKI
 
-Każdy etap startuje dopiero po wyraźnej zgodzie właściciela. Etap 0 ląduje na `main`. Kolejne etapy idą gałęzią i pull requestem. Agent nie zaczyna następnego etapu „przy okazji”.
+Każdy etap startuje dopiero po wyraźnej zgodzie właściciela. Agent nie zaczyna następnego etapu „przy okazji”.
+
+Etap 0 i etap 1 są na `main`, bo GitHub Pages i prerelease `latest` publikują się tylko z tej gałęzi, a właściciel odbiera grę tymi buildami. To odstępstwo od reguły „dalsze etapy idą pull requestem”. Etap 2 czeka na osobną zgodę.
 
 Kryteria poniżej są warunkiem odbioru. Co nie jest na liście, nie wchodzi do etapu.
 
@@ -12,16 +14,16 @@ Odbiór:
 
 - Projekt Godot 4.7.x (GDScript) importuje się headless bez błędu.
 - `project.godot`: Forward+ na desktopie i na mobile, Compatibility na web, fizyka Jolt, orientacja sensor landscape, scena główna `scenes/main.tscn`.
-- Uruchomienie pokazuje oświetloną płaszczyznę i napis „TANKI – etap 0”.
+- Uruchomienie pokazywało oświetloną płaszczyznę i napis „TANKI – etap 0”. Etap 1 zastąpił tę atrapę areną. Napis nie wraca.
 - `tests/smoke.gd` kończy się `SMOKE_OK`.
 - CI na push i pull request: import, smoke, eksport Windows x86_64 oraz jednowątkowy Web, oba jako artefakty.
 - Na `main`: web idzie na GitHub Pages, zip Windows jest podpinany do prerelease’u `latest` ze stałym adresem pobrania.
 - Są LICENSE (MIT, Piotr Michałowski), README po polsku, `docs/DESIGN.md`, ten plan i `AGENTS.md`.
-- W repozytorium nie ma ruchu czołgu, strzału, bloków, wrogów, sieci, menu ani dźwięku.
+- W etapie 0 nie było ruchu czołgu, strzału, bloków, wrogów, sieci, menu ani dźwięku. Rozgrywka zaczyna się w etapie 1.
 
 ## Etap 1 — prototyp
 
-Jedna scena, w której da się jeździć, strzelać i zostawić gruz.
+Zrobione. Jedna scena, w której da się jeździć, strzelać i zostawić gruz. Szczegóły sterowania i reguł są w [DESIGN.md](DESIGN.md).
 
 Odbiór:
 
@@ -33,6 +35,7 @@ Odbiór:
 - Kafelki lecą jako tymczasowe ciała fizyczne, potem zamierają i zostają w danych mapy. Nie znikają po czasie. Odjazd i powrót w tej samej sesji wciąż pokazuje gruz.
 - Zapis na dysk między uruchomieniami nie jest wymagany.
 - Nadal nie ma pełnego katalogu kształtów, pełnej mapy, bazy z orłem, AI, sieci, menu ani dźwięku.
+- `tests/stage1.gd` kończy się `STAGE1_OK`: ta sama trafiona cegła daje te same kafelki gruzu, stal i podłoga nie pękają, a strzał w arenie zostawia gruz.
 
 ## Etap 2 — katalog bloków
 

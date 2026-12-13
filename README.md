@@ -8,7 +8,7 @@ TANKI jest oryginalnym hołdem dla gry Tank 1990 (Battle City) z NES-a i Pegasus
 
 ## Stan
 
-Etap 0: środowisko projektu. Po uruchomieniu widać oświetloną płaszczyznę i napis „TANKI – etap 0”. Rozgrywki jeszcze nie ma.
+Etap 1: arena testowa. Da się jeździć żółtym czołgiem, strzelać i zostawić gruz z cegły. Stal na razie nie pęka. Katalog kształtów, orzeł, wrogowie, sieć i dźwięk czekają na kolejne etapy.
 
 - Plan etapów i kryteria odbioru: [docs/PLAN.md](docs/PLAN.md)
 - Ustalenia projektowe: [docs/DESIGN.md](docs/DESIGN.md)
@@ -40,7 +40,21 @@ godot --headless --path . --import
 godot --headless --path . --script res://tests/smoke.gd
 ```
 
-Ostatnia linia przy sukcesie to `SMOKE_OK`.
+Ostatnia linia przy sukcesie to `SMOKE_OK`. Reguły strzału i gruzu:
+
+```bash
+godot --headless --path . --script res://tests/stage1.gd
+```
+
+Ostatnia linia przy sukcesie to `STAGE1_OK`.
+
+## Sterowanie
+
+Dotyk (także myszą na Windowsie, bo emulacja dotyku jest włączona): lewy drążek jedzie w czterech kierunkach, prawy podnosi i opuszcza lufę, duży przycisk PUUF strzela.
+
+Klawiatura: WASD albo strzałki — jazda. Q albo F — lufa w dół. E albo R — lufa w górę. Kółko myszy robi to samo. Spacja albo lewy przycisk — strzał. F3 albo przycisk DBG — FPS, lecące odłamki, kafelki gruzu.
+
+Wieżyczka patrzy tam, gdzie kadłub. Kręci się tylko lufa, w górę i w dół. Kierunek jazdy jest względem kamery.
 
 ## Gotowe buildy
 
@@ -65,7 +79,7 @@ Jeśli strona Pages zwraca 404, w repozytorium trzeba raz ustawić **Settings �
 
 Jeśli wydanie Windows nie powstaje, w **Settings → Actions → General → Workflow permissions** wybierz **Read and write permissions**.
 
-Android i iOS (TestFlight) nie są w etapie 0. Właściciel testuje na Windowsie oraz w Safari na iPhonie.
+Android i iOS (TestFlight) nie są w tym etapie. Właściciel testuje na Windowsie oraz w Safari na iPhonie.
 
 ## Struktura
 

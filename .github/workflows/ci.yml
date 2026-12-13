@@ -77,6 +77,9 @@ jobs:
       - name: Smoke test
         run: godot --headless --path . --script res://tests/smoke.gd
 
+      - name: Stage 1 rules
+        run: godot --headless --path . --script res://tests/stage1.gd
+
       - name: Export Windows
         run: |
           set -euo pipefail
