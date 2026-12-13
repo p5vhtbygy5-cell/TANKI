@@ -97,7 +97,7 @@ Git LFS nie jest włączone. W etapie 0 nie ma dużych binariów. Pliki `.vox` t
 
 Arena testowa, około 13×13 bloków. Podłoga, ceglane ściany o wysokości 1–3 bloków w nierównym układzie, kilka słupów stali. Czołg gracza 1 jest żółto-złoty, złożony z własnych kostek. Nie jest kalką sprite’a z NES-a.
 
-Ruch jest w czterech kierunkach, jak w oryginale. Skręt wskakuje od razu w wybraną stronę, a kadłub dosuwa się do linii kafelka, żeby mieścił się w szczelinie. Kierunek jest liczony względem kamery: góra drążka i W jadą w głąb ekranu, wzdłuż najbliższej osi świata. Wieżyczka patrzy tam, gdzie kadłub. Nie kręci się na boki. Nowa oś to pochylenie lufy, mniej więcej od −18° do +50°, żeby pocisk trafiał wyższe albo niższe kafelki.
+Ruch jest czołgowy, na czterech kursach siatki. W i góra drążka jadą naprzód wzdłuż kadłuba. S i dół drążka cofają prosto, bez obracania czołgu. A, D i boki drążka kręcą kadłub o 90° w miejscu: krótki, gładki obrót, jedno stuknięcie to jeden krok, drugie stuknięcie w trakcie obrotu czeka w kolejce, a przytrzymanie powtarza krok po krótkiej pauzie. Drążek jest kwantowany do czterech stron, z martwą strefą. Kamera zostaje za rufą i dogania kurs z lekkim opóźnieniem. Wieżyczka patrzy tam, gdzie kadłub. Nie kręci się na boki. Lufa unosi się i opuszcza, mniej więcej od −18° do +50°.
 
 Sterowanie, to samo w buildzie web (Safari na iPhonie) i na Windowsie:
 

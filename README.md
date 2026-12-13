@@ -50,11 +50,11 @@ Ostatnia linia przy sukcesie to `STAGE1_OK`.
 
 ## Sterowanie
 
-Dotyk (także myszą na Windowsie, bo emulacja dotyku jest włączona): lewy drążek jedzie w czterech kierunkach, prawy podnosi i opuszcza lufę, duży przycisk PUUF strzela.
+Dotyk (także myszą na Windowsie, bo emulacja dotyku jest włączona): lewy drążek — góra naprzód, dół wstecz bez obrotu, boki obrót o 90°. Prawy drążek podnosi i opuszcza lufę. Duży przycisk PUUF strzela.
 
-Klawiatura: WASD albo strzałki — jazda. Q albo F — lufa w dół. E albo R — lufa w górę. Kółko myszy robi to samo. Spacja albo lewy przycisk — strzał. F3 albo przycisk DBG — FPS, lecące odłamki, kafelki gruzu.
+Klawiatura: W albo strzałka w górę — naprzód. S albo strzałka w dół — wstecz, bez obracania czołgu. A/D albo strzałki w bok — obrót o 90° w miejscu (jedno stuknięcie, jeden krok; przytrzymanie powtarza). Q albo F — lufa w dół. E albo R — lufa w górę. Kółko myszy robi to samo. Spacja albo lewy przycisk — strzał. F3 albo przycisk DBG — FPS, lecące odłamki, kafelki gruzu.
 
-Wieżyczka patrzy tam, gdzie kadłub. Kręci się tylko lufa, w górę i w dół. Kierunek jazdy jest względem kamery.
+Wieżyczka patrzy tam, gdzie kadłub. Kręci się tylko lufa, w górę i w dół. Kamera zostaje za rufą.
 
 ## Gotowe buildy
 

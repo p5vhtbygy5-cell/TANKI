@@ -8,6 +8,13 @@ const _TRACK := Color(0.15, 0.13, 0.11)
 const _BARREL := Color(0.34, 0.27, 0.16)
 const _STRIPE := Color(0.78, 0.2, 0.1)
 
+const _HEADINGS: Array[Vector3] = [
+	Vector3(0, 0, -1),
+	Vector3(1, 0, 0),
+	Vector3(0, 0, 1),
+	Vector3(-1, 0, 0),
+]
+
 var facing := Vector3(0, 0, -1)
 var map: WorldMap
 var ui: CanvasLayer
@@ -19,6 +26,14 @@ var _pitch := 0.12
 var _cooldown := 0.0
 var _shot: Node
 var _driving := false
+var _heading := 0
+var _held_turn := 0
+var _buffer := 0
+var _turning := false
+var _turn_age := 0.0
+var _yaw0 := 0.0
+var _yaw1 := 0.0
+var _repeat := 0.0
 
 
 func _ready() -> void:
@@ -30,8 +45,9 @@ func setup(host: Node, world: WorldMap, controls: CanvasLayer) -> void:
 	map = world
 	ui = controls
 	global_position = ArenaLayout.spawn_position()
-	facing = Vector3(0, 0, -1)
-	rotation.y = atan2(-facing.x, -facing.z)
+	_heading = 0
+	facing = _HEADINGS[0]
+	rotation.y = _yaw_of(0)
 	_driving = true
 	if ui != null and ui.has_signal("fire_pressed"):
 		ui.fire_pressed.connect(try_fire)
@@ -59,19 +75,24 @@ func _physics_process(delta: float) -> void:
 	_cooldown = maxf(_cooldown - delta, 0.0)
 	_pitch = clampf(_pitch + _pitch_axis() * Tuning.PITCH_SPEED * delta, Tuning.PITCH_MIN, Tuning.PITCH_MAX)
 	_barrel.rotation.x = -_pitch
-	var wish := _wish()
-	if wish == Vector3.ZERO:
+	var command := _command()
+	var turn := command.x
+	var throttle := command.y
+	if turn != _held_turn:
+		if turn != 0:
+			_queue_turn(turn)
+		_held_turn = turn
+	if _turning:
+		_advance_turn(delta)
 		return
-	if not _cross_aligned(wish):
-		_slide(wish, delta)
-		return
-	_snap_cross(wish)
-	if wish.dot(facing) < 0.99:
-		facing = wish
-		rotation.y = atan2(-facing.x, -facing.z)
-	var nxt := global_position + facing * Tuning.TANK_SPEED * delta
-	if not _blocked(nxt):
-		global_position = nxt
+	if _repeat > 0.0:
+		_repeat = maxf(_repeat - delta, 0.0)
+		if _repeat == 0.0 and _held_turn != 0:
+			_begin_turn(_held_turn)
+			_advance_turn(delta)
+			return
+	if throttle != 0:
+		_drive(throttle, delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -88,30 +109,74 @@ func _unhandled_input(event: InputEvent) -> void:
 			_pitch = maxf(_pitch - Tuning.PITCH_WHEEL_STEP, Tuning.PITCH_MIN)
 
 
-func _wish() -> Vector3:
+func _command() -> Vector2i:
 	var stick := Vector2.ZERO
 	if ui != null:
 		stick = ui.move_vector
-	var keys := Input.get_vector("move_left", "move_right", "move_back", "move_forward")
-	var raw := stick if stick.length() >= keys.length() else keys
-	if raw.length() < 0.4:
-		return Vector3.ZERO
-	var forward := Vector3(0, 0, -1)
-	var right := Vector3(1, 0, 0)
-	var cam := get_viewport().get_camera_3d()
-	if cam != null:
-		forward = -cam.global_basis.z
-		forward.y = 0.0
-		right = cam.global_basis.x
-		right.y = 0.0
-		if forward.length_squared() > 0.0001:
-			forward = forward.normalized()
-		if right.length_squared() > 0.0001:
-			right = right.normalized()
-	var world := right * raw.x + forward * raw.y
-	if absf(world.x) >= absf(world.z):
-		return Vector3(signf(world.x), 0.0, 0.0)
-	return Vector3(0.0, 0.0, signf(world.z))
+	var keys := Vector2.ZERO
+	if Input.is_action_pressed("move_right"):
+		keys.x += 1.0
+	if Input.is_action_pressed("move_left"):
+		keys.x -= 1.0
+	if Input.is_action_pressed("move_forward"):
+		keys.y += 1.0
+	if Input.is_action_pressed("move_back"):
+		keys.y -= 1.0
+	var source := keys
+	if stick.length() >= Tuning.STICK_DEADZONE:
+		source = stick
+	if absf(source.x) < Tuning.STICK_DEADZONE and absf(source.y) < Tuning.STICK_DEADZONE:
+		return Vector2i.ZERO
+	if absf(source.x) >= absf(source.y):
+		return Vector2i(1 if source.x > 0.0 else -1, 0)
+	return Vector2i(0, 1 if source.y > 0.0 else -1)
+
+
+func _queue_turn(dir: int) -> void:
+	if _turning:
+		_buffer = dir
+	else:
+		_begin_turn(dir)
+
+
+func _begin_turn(dir: int) -> void:
+	_turning = true
+	_turn_age = 0.0
+	_repeat = 0.0
+	_yaw0 = rotation.y
+	_heading = posmod(_heading + dir, 4)
+	var exact := _yaw_of(_heading)
+	_yaw1 = _yaw0 + wrapf(exact - _yaw0, -PI, PI)
+
+
+func _advance_turn(delta: float) -> void:
+	_turn_age += delta
+	var t := clampf(_turn_age / Tuning.TURN_DURATION, 0.0, 1.0)
+	var eased := t * t * (3.0 - 2.0 * t)
+	rotation.y = lerp_angle(_yaw0, _yaw1, eased)
+	if t < 1.0:
+		return
+	_turning = false
+	facing = _HEADINGS[_heading]
+	rotation.y = _yaw_of(_heading)
+	if _buffer != 0:
+		var next := _buffer
+		_buffer = 0
+		_begin_turn(next)
+	elif _held_turn != 0:
+		_repeat = Tuning.TURN_REPEAT_DELAY
+
+
+func _drive(throttle: float, delta: float) -> void:
+	_snap_cross(facing)
+	var nxt := global_position + facing * throttle * Tuning.TANK_SPEED * delta
+	if not _blocked(nxt):
+		global_position = nxt
+
+
+func _yaw_of(heading: int) -> float:
+	var dir := _HEADINGS[heading]
+	return atan2(-dir.x, -dir.z)
 
 
 func _pitch_axis() -> float:
@@ -124,17 +189,6 @@ func _pitch_axis() -> float:
 	return analog
 
 
-func _cross_aligned(dir: Vector3) -> bool:
-	if absf(dir.x) > 0.5:
-		return _on_grid(global_position.z)
-	return _on_grid(global_position.x)
-
-
-func _on_grid(value: float) -> bool:
-	var wrapped := fposmod(value, WorldMap.TILE_SIZE)
-	return wrapped < 0.02 or wrapped > WorldMap.TILE_SIZE - 0.02
-
-
 func _snap_cross(dir: Vector3) -> void:
 	var pos := global_position
 	var tile := WorldMap.TILE_SIZE
@@ -143,18 +197,6 @@ func _snap_cross(dir: Vector3) -> void:
 	else:
 		pos.x = round(pos.x / tile) * tile
 	global_position = pos
-
-
-func _slide(dir: Vector3, delta: float) -> void:
-	var pos := global_position
-	var tile := WorldMap.TILE_SIZE
-	var step := Tuning.TANK_SPEED * delta
-	if absf(dir.x) > 0.5:
-		pos.z = move_toward(pos.z, round(pos.z / tile) * tile, step)
-	else:
-		pos.x = move_toward(pos.x, round(pos.x / tile) * tile, step)
-	if not _blocked(pos):
-		global_position = pos
 
 
 func _blocked(center: Vector3) -> bool:

@@ -18,6 +18,10 @@ func _run() -> void:
 	if not failures.is_empty():
 		_fail(failures)
 		return
+	await _check_drive(failures)
+	if not failures.is_empty():
+		_fail(failures)
+		return
 	await _check_play(failures)
 	if failures.is_empty():
 		print("STAGE1_OK")
@@ -49,6 +53,42 @@ func _check_play(failures: PackedStringArray) -> void:
 		failures.append("a shot at the front wall did not remove brick")
 	if arena.map.rubble_count < 1:
 		failures.append("a shot did not leave a rubble tile")
+	arena.free()
+
+
+func _check_drive(failures: PackedStringArray) -> void:
+	var packed := load("res://scenes/main.tscn") as PackedScene
+	var arena := packed.instantiate()
+	root.add_child(arena)
+	var tank := arena.get_node("Tank")
+	var origin: Vector3 = tank.global_position
+	Input.action_press("move_forward")
+	for _frame in 8:
+		await physics_frame
+	Input.action_release("move_forward")
+	if tank.facing.z > -0.9:
+		failures.append("forward turned the tank; facing %s" % tank.facing)
+	if tank.global_position.z >= origin.z - 0.05:
+		failures.append("forward did not drive along the heading")
+	var after_forward: Vector3 = tank.global_position
+	Input.action_press("move_back")
+	for _frame in 8:
+		await physics_frame
+	Input.action_release("move_back")
+	if tank.facing.z > -0.9:
+		failures.append("reverse turned the tank; facing %s" % tank.facing)
+	if tank.global_position.z <= after_forward.z + 0.05:
+		failures.append("reverse did not drive straight back")
+	var parked: Vector3 = tank.global_position
+	Input.action_press("move_left")
+	await physics_frame
+	Input.action_release("move_left")
+	for _frame in 20:
+		await physics_frame
+	if tank.facing.x > -0.9:
+		failures.append("a left tap did not yaw 90°; facing %s" % tank.facing)
+	if tank.global_position.distance_to(parked) > 0.08:
+		failures.append("a turn in place moved the tank")
 	arena.free()
 
 

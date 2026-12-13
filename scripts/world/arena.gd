@@ -230,13 +230,19 @@ func _spark_burst(at: Vector3, normal: Vector3i) -> void:
 func _follow_camera(delta: float) -> void:
 	var tank := $Tank
 	var cam := $Camera3D as Camera3D
+	var ahead: Vector3 = -tank.global_transform.basis.z
+	ahead.y = 0.0
+	if ahead.length_squared() < 0.0001:
+		ahead = tank.facing
+	else:
+		ahead = ahead.normalized()
 	var look: Vector3 = tank.global_position + Vector3.UP * 1.12
-	var desired: Vector3 = tank.global_position - tank.facing * 7.1 + Vector3.UP * 3.45
+	var desired: Vector3 = tank.global_position - ahead * 7.1 + Vector3.UP * 3.45
 	if not _camera_ready:
 		cam.global_position = desired
 		_camera_ready = true
 	else:
-		var blend := 1.0 - exp(-7.0 * delta)
+		var blend := 1.0 - exp(-4.2 * delta)
 		cam.global_position = cam.global_position.lerp(desired, blend)
 	var shake := _trauma * _trauma
 	var time := Time.get_ticks_msec() * 0.001
