@@ -89,6 +89,28 @@ func _check_drive(failures: PackedStringArray) -> void:
 		failures.append("a left tap did not yaw 90°; facing %s" % tank.facing)
 	if tank.global_position.distance_to(parked) > 0.08:
 		failures.append("a turn in place moved the tank")
+	if _action_has_key("move_forward", KEY_UP) or _action_has_key("move_back", KEY_DOWN):
+		failures.append("arrow keys still drive the tank")
+	if _action_has_key("move_left", KEY_LEFT) or _action_has_key("move_right", KEY_RIGHT):
+		failures.append("side arrows still turn the tank")
+	if not _action_has_key("pitch_up", KEY_UP) or not _action_has_key("pitch_down", KEY_DOWN):
+		failures.append("Arrow Up/Down are not bound to the barrel")
+	if not _action_has_key("move_forward", KEY_W) or not _action_has_key("move_back", KEY_S):
+		failures.append("WASD no longer drives")
+	for stale in [KEY_Q, KEY_E, KEY_R, KEY_F]:
+		if _action_has_key("pitch_up", stale) or _action_has_key("pitch_down", stale):
+			failures.append("Q/E/R/F still pitch the barrel")
+	var barrel: Node3D = tank.get_node("Turret/BarrelPivot")
+	var before_pitch := barrel.rotation.x
+	var pitched: Vector3 = tank.global_position
+	Input.action_press("pitch_up")
+	for _frame in 8:
+		await physics_frame
+	Input.action_release("pitch_up")
+	if barrel.rotation.x >= before_pitch - 0.04:
+		failures.append("holding raise-barrel did not pitch the gun up")
+	if tank.global_position.distance_to(pitched) > 0.08:
+		failures.append("raising the barrel drove the tank")
 	arena.free()
 
 
@@ -281,5 +303,14 @@ func _same(a: Array, b: Array) -> bool:
 func _contains(cells: Array, tile: Vector3i) -> bool:
 	for cell in cells:
 		if cell == tile:
+			return true
+	return false
+
+
+func _action_has_key(action: String, key: Key) -> bool:
+	if not InputMap.has_action(action):
+		return false
+	for event in InputMap.action_get_events(action):
+		if event is InputEventKey and (event as InputEventKey).physical_keycode == key:
 			return true
 	return false

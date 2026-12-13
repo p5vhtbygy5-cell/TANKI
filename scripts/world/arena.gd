@@ -346,12 +346,12 @@ func _spark_material() -> StandardMaterial3D:
 
 
 func _install_input() -> void:
-	_bind("move_forward", [KEY_W, KEY_UP])
-	_bind("move_back", [KEY_S, KEY_DOWN])
-	_bind("move_left", [KEY_A, KEY_LEFT])
-	_bind("move_right", [KEY_D, KEY_RIGHT])
-	_bind("pitch_up", [KEY_E, KEY_R])
-	_bind("pitch_down", [KEY_Q, KEY_F])
+	_bind("move_forward", [KEY_W])
+	_bind("move_back", [KEY_S])
+	_bind("move_left", [KEY_A])
+	_bind("move_right", [KEY_D])
+	_bind("pitch_up", [KEY_UP])
+	_bind("pitch_down", [KEY_DOWN])
 	_bind("fire", [KEY_SPACE])
 	if not InputMap.has_action("fire"):
 		InputMap.add_action("fire")
@@ -364,8 +364,10 @@ func _install_input() -> void:
 func _bind(action: String, keys: Array) -> void:
 	if not InputMap.has_action(action):
 		InputMap.add_action(action)
+	for event in InputMap.action_get_events(action):
+		if event is InputEventKey:
+			InputMap.action_erase_event(action, event)
 	for key in keys:
 		var event := InputEventKey.new()
 		event.physical_keycode = key as Key
-		if not InputMap.action_has_event(action, event):
-			InputMap.action_add_event(action, event)
+		InputMap.action_add_event(action, event)

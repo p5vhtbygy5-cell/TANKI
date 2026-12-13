@@ -104,7 +104,7 @@ Sterowanie, to samo w buildzie web (Safari na iPhonie) i na Windowsie:
 | | Jazda | Lufa | Strzał |
 | --- | --- | --- | --- |
 | Dotyk | lewy drążek, cztery strony | prawy drążek, góra i dół | duży przycisk PUUF |
-| Klawiatura i mysz | WASD albo strzałki | Q/F w dół, E/R w górę, także kółko myszy | spacja albo lewy przycisk |
+| Klawiatura i mysz | WASD (W naprzód, S wstecz, A/D obrót) | strzałka w górę i w dół, także kółko myszy | spacja albo lewy przycisk |
 
 Na desktopie zostaje emulacja dotyku myszą, więc drążki da się sprawdzić bez telefonu. Licznik (FPS, lecące odłamki, kafelki gruzu) jest schowany. Otwiera go F3 albo przycisk DBG.
 
