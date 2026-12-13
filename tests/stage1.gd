@@ -11,6 +11,7 @@ func _run() -> void:
 	var failures: PackedStringArray = []
 	_check_mask(failures)
 	_check_shot(failures)
+	_check_penetration(failures)
 	_check_layout(failures)
 	_check_hitscan(failures)
 	_check_mesh(failures)
@@ -40,19 +41,31 @@ func _check_play(failures: PackedStringArray) -> void:
 	var packed := load("res://scenes/main.tscn") as PackedScene
 	var arena := packed.instantiate()
 	root.add_child(arena)
-	var front := Vector3i(19, 4, 29)
-	if arena.map.stored_type(front) != WorldMap.Type.BRICK:
-		failures.append("playable arena is not facing a brick tile")
+	var tank := arena.get_node("Tank")
+	if tank.get_node_or_null("Turret/BarrelPivot/Aim") == null:
+		failures.append("barrel has no aiming line")
+	if tank.get_node("Turret/BarrelPivot/Aim").get_child_count() < 4:
+		failures.append("aiming line is shorter than a few metres")
+	if arena.get_tree().get_nodes_in_group("target_tank").size() < 2:
+		failures.append("arena is missing dummy tanks")
+	var muzzle: Node3D = tank.get_node("Turret/BarrelPivot/Muzzle")
+	var direction: Vector3 = (-tank.get_node("Turret/BarrelPivot").global_transform.basis.z).normalized()
+	var sight := Hitscan.raycast(arena.map, muzzle.global_position, direction, Tuning.PROJECTILE_RANGE)
+	if not bool(sight["hit"]) or arena.map.stored_type(sight["tile"]) != WorldMap.Type.BRICK:
+		failures.append("the barrel is not aimed at brick, hit %s" % sight)
 		arena.free()
 		return
-	var before: int = arena.map.occupancy_mask(WorldMap.block_of(front))
-	arena.get_node("Tank").try_fire()
-	for _frame in 50:
+	var front: Vector3i = sight["tile"]
+	var region := _region_count(arena.map, front, sight["normal"], 1)
+	tank.try_fire()
+	for _frame in 80:
 		await physics_frame
-	if arena.map.stored_type(front) == WorldMap.Type.BRICK and arena.map.occupancy_mask(WorldMap.block_of(front)) == before:
-		failures.append("a shot at the front wall did not remove brick")
+	if arena.map.stored_type(front) == WorldMap.Type.BRICK:
+		failures.append("a shot at the front wall did not remove the struck brick")
 	if arena.map.rubble_count < 1:
 		failures.append("a shot did not leave a rubble tile")
+	if _region_count(arena.map, front, sight["normal"], 1) > region:
+		failures.append("the shot increased the solid count in the destroyed region")
 	arena.free()
 
 
@@ -89,6 +102,42 @@ func _check_drive(failures: PackedStringArray) -> void:
 		failures.append("a left tap did not yaw 90°; facing %s" % tank.facing)
 	if tank.global_position.distance_to(parked) > 0.08:
 		failures.append("a turn in place moved the tank")
+	Input.action_press("move_right")
+	await physics_frame
+	Input.action_release("move_right")
+	for _frame in 20:
+		await physics_frame
+	if tank.facing.z > -0.9:
+		failures.append("a right tap did not return the tank to -Z; facing %s" % tank.facing)
+	var heap_from: Vector3 = tank.global_position
+	var hx := floori(heap_from.x / WorldMap.TILE_SIZE)
+	var hz := floori(heap_from.z / WorldMap.TILE_SIZE)
+	for i in 8:
+		for side in [-1, 0, 1]:
+			arena.map.write_rubble(Vector3i(hx + side, WorldMap.FLOOR_TOP, hz - 3 - i))
+	var scatter: Array[Vector3i] = arena.map.plan_ground_rubble(Vector3i(hx, WorldMap.FLOOR_TOP, hz - 4), 12, Vector3i(0, 0, -1))
+	for cell in scatter:
+		arena.map.write_rubble(cell)
+		if cell.y != WorldMap.FLOOR_TOP:
+			failures.append("shatter rubble stacked above the ground at %s" % cell)
+	Input.action_press("move_forward")
+	for _frame in 40:
+		await physics_frame
+	Input.action_release("move_forward")
+	if heap_from.z - tank.global_position.z < 4.0:
+		failures.append("tank got stuck on rubble; moved %.2f m" % (heap_from.z - tank.global_position.z))
+	var stopped: Vector3 = tank.global_position
+	var bx := floori(stopped.x / WorldMap.TILE_SIZE)
+	var bz := floori(stopped.z / WorldMap.TILE_SIZE)
+	for side in [-1, 0, 1]:
+		for y in [WorldMap.FLOOR_TOP, WorldMap.FLOOR_TOP + 1]:
+			arena.map.set_tile(Vector3i(bx + side, y, bz - 4), WorldMap.Type.BRICK)
+	Input.action_press("move_forward")
+	for _frame in 20:
+		await physics_frame
+	Input.action_release("move_forward")
+	if stopped.z - tank.global_position.z > 2.4:
+		failures.append("a brick wall did not stop the tank")
 	if _action_has_key("move_forward", KEY_UP) or _action_has_key("move_back", KEY_DOWN):
 		failures.append("arrow keys still drive the tank")
 	if _action_has_key("move_left", KEY_LEFT) or _action_has_key("move_right", KEY_RIGHT):
@@ -101,13 +150,14 @@ func _check_drive(failures: PackedStringArray) -> void:
 		if _action_has_key("pitch_up", stale) or _action_has_key("pitch_down", stale):
 			failures.append("Q/E/R/F still pitch the barrel")
 	var barrel: Node3D = tank.get_node("Turret/BarrelPivot")
-	var before_pitch := barrel.rotation.x
+	var before_aim: Vector3 = (-barrel.global_transform.basis.z).normalized()
 	var pitched: Vector3 = tank.global_position
 	Input.action_press("pitch_up")
 	for _frame in 8:
 		await physics_frame
 	Input.action_release("pitch_up")
-	if barrel.rotation.x >= before_pitch - 0.04:
+	var after_aim: Vector3 = (-barrel.global_transform.basis.z).normalized()
+	if after_aim.y <= before_aim.y + 0.02:
 		failures.append("holding raise-barrel did not pitch the gun up")
 	if tank.global_position.distance_to(pitched) > 0.08:
 		failures.append("raising the barrel drove the tank")
@@ -134,12 +184,16 @@ func _check_mask(failures: PackedStringArray) -> void:
 func _check_shot(failures: PackedStringArray) -> void:
 	var first := _target_map()
 	var second := _target_map()
+	first.set_tile(Vector3i(7, 4, 5), WorldMap.Type.BRICK)
+	second.set_tile(Vector3i(7, 4, 5), WorldMap.Type.BRICK)
 	var hit := Vector3i(7, 4, 8)
+	var normal := Vector3i(0, 0, 1)
 	var before := first.occupancy_mask(Vector3i(2, 1, 2))
-	var plan_a := first.plan_shot(hit)
+	var before_solids := _count_box(first, Vector3i(6, 3, 5), Vector3i(8, 5, 8))
+	var plan_a := first.plan_shot(hit, normal, 1)
 	if first.occupancy_mask(Vector3i(2, 1, 2)) != before:
 		failures.append("plan_shot mutated the map")
-	var plan_b := second.plan_shot(hit)
+	var plan_b := second.plan_shot(hit, normal, 1)
 	if not _same(plan_a["cleared"], plan_b["cleared"]) or not _same(plan_a["rubble"], plan_b["rubble"]):
 		failures.append("two maps did not plan the same rubble")
 		return
@@ -147,25 +201,30 @@ func _check_shot(failures: PackedStringArray) -> void:
 	if cleared.is_empty() or not _contains(cleared, hit):
 		failures.append("face hit did not clear the struck tile")
 		return
-	if cleared.size() < 2:
-		failures.append("blast cleared a single tile; radius is missing")
-	if _contains(cleared, Vector3i(7, 4, 6)):
-		failures.append("blast reached the opposite face of the block")
+	if cleared.size() < 9:
+		failures.append("level 1 hole is smaller than 3 m on the face")
+	if _contains(cleared, Vector3i(7, 4, 5)):
+		failures.append("blast dug deeper than 3 m")
 	if _contains(cleared, Vector3i(8, 4, 9)):
 		failures.append("blast cleared a steel tile")
 	first.apply_plan(plan_a)
 	second.apply_plan(plan_b)
 	for cell in cleared:
-		if first.stored_type(cell) == WorldMap.Type.BRICK or second.stored_type(cell) == WorldMap.Type.BRICK:
-			failures.append("cleared tile stayed brick at %s" % cell)
+		if first.stored_type(cell) != WorldMap.Type.EMPTY or second.stored_type(cell) != WorldMap.Type.EMPTY:
+			failures.append("destroyed tile was refilled at %s" % cell)
 			return
-		if first.stored_type(cell) != second.stored_type(cell):
-			failures.append("maps diverged on cleared tile %s" % cell)
-			return
+	if _count_box(first, Vector3i(6, 3, 5), Vector3i(8, 5, 8)) > before_solids:
+		failures.append("destroying a wall section increased the solid-tile count")
 	var rubble: Array = plan_a["rubble"]
 	var unique: Dictionary = {}
 	for cell in rubble:
 		unique[cell] = true
+		if cell.y != WorldMap.FLOOR_TOP:
+			failures.append("rubble stacked into a wall tile at %s" % cell)
+			return
+		if cell.z <= 8 and cell.z >= 6 and cell.x >= 6 and cell.x <= 8 and cell.y >= 3 and cell.y <= 5:
+			failures.append("rubble was written back into the hole at %s" % cell)
+			return
 		if first.stored_type(cell) != WorldMap.Type.RUBBLE or second.stored_type(cell) != WorldMap.Type.RUBBLE:
 			failures.append("rubble tile missing at %s" % cell)
 			return
@@ -175,33 +234,104 @@ func _check_shot(failures: PackedStringArray) -> void:
 		failures.append("rubble count %d != rests %d" % [first.rubble_count, rubble.size()])
 	if first.stored_type(Vector3i(8, 4, 9)) != WorldMap.Type.STEEL:
 		failures.append("steel tile changed")
-	if first.stored_type(Vector3i(7, 4, 6)) != WorldMap.Type.BRICK:
-		failures.append("far brick tile was removed")
-	var floor_hit := first.plan_shot(Vector3i(5, 1, 5))
+	if first.stored_type(Vector3i(7, 4, 5)) != WorldMap.Type.BRICK:
+		failures.append("brick beyond the 3 m depth was removed")
+	var floor_hit := first.plan_shot(Vector3i(5, 1, 5), normal, 3)
 	if not (floor_hit["cleared"] as Array).is_empty():
 		failures.append("floor accepted a blast")
-	var steel_plan := first.plan_shot(Vector3i(8, 4, 9))
+	var steel_plan := first.plan_shot(Vector3i(8, 4, 9), normal, 1)
 	if not (steel_plan["cleared"] as Array).is_empty():
-		failures.append("steel accepted a blast")
+		failures.append("level 1 steel accepted a blast")
+	var again := first.plan_ground_rubble(Vector3i(7, WorldMap.FLOOR_TOP, 12), 6, normal)
+	var twin := second.plan_ground_rubble(Vector3i(7, WorldMap.FLOOR_TOP, 12), 6, normal)
+	if not _same(again, twin):
+		failures.append("tank-scatter rubble was not deterministic")
+
+
+func _check_penetration(failures: PackedStringArray) -> void:
+	var map := WorldMap.new()
+	map.set_full_block(Vector3i(2, 1, 2), WorldMap.Type.STONE)
+	var hit := Vector3i(7, 4, 8)
+	var normal := Vector3i(0, 0, 1)
+	if not (map.plan_shot(hit, normal, 1)["cleared"] as Array).is_empty():
+		failures.append("level 1 broke stone")
+	var stone := map.plan_shot(hit, normal, 2)
+	if (stone["cleared"] as Array).is_empty() or not _contains(stone["cleared"], hit):
+		failures.append("level 2 did not break stone")
+	for x in range(3, 7):
+		map.set_full_block(Vector3i(x, 1, 2), WorldMap.Type.STEEL)
+	var steel_hit := Vector3i(13, 4, 8)
+	if not (map.plan_shot(steel_hit, normal, 2)["cleared"] as Array).is_empty():
+		failures.append("level 2 broke steel")
+	var steel := map.plan_shot(steel_hit, normal, 3)
+	var steel_cleared: Array = steel["cleared"]
+	if steel_cleared.is_empty():
+		failures.append("level 3 did not break steel")
+	var x_span := 0
+	for cell in steel_cleared:
+		x_span = maxi(x_span, absi(cell.x - steel_hit.x))
+	if x_span < 4:
+		failures.append("level 3 hole is smaller than 9 m across the face")
+	for x in range(1, 5):
+		map.set_full_block(Vector3i(x, 1, 4), WorldMap.Type.BUSH)
+	var bush_hit := Vector3i(7, 4, 14)
+	var bush := map.plan_shot(bush_hit, normal, 3)
+	var bush_cleared: Array = bush["cleared"]
+	if bush_cleared.is_empty():
+		failures.append("a shell did not clear bush")
+	if bush_cleared.size() > 27:
+		failures.append("bush hole was larger than 3 m")
+	for cell in bush_cleared:
+		if absi(cell.x - bush_hit.x) > 1 or absi(cell.y - bush_hit.y) > 1:
+			failures.append("bush hole was wider than 3 m at %s" % cell)
+			return
 
 
 func _check_layout(failures: PackedStringArray) -> void:
-	if ArenaLayout.ROWS.size() != WorldMap.ARENA_BLOCKS:
-		failures.append("arena row count is not 13")
-	for row in ArenaLayout.ROWS:
-		if row.length() != WorldMap.ARENA_BLOCKS:
-			failures.append("arena row \"%s\" is not 13 wide" % row)
+	if not is_equal_approx(WorldMap.TILE_SIZE, 1.0):
+		failures.append("tile size is not 1 m")
+	if WorldMap.TILE_MAX + 1 < 250:
+		failures.append("arena is shorter than 250 m")
 	var map := WorldMap.new()
 	ArenaLayout.paint(map)
-	for x in [18, 19]:
-		for z in [35, 36]:
-			for y in [3, 4]:
-				if map.is_solid(Vector3i(x, y, z)):
-					failures.append("spawn footprint is blocked at %s" % Vector3i(x, y, z))
-	if map.stored_type(Vector3i(19, 4, 29)) != WorldMap.Type.BRICK:
-		failures.append("the wall in front of the spawn is not brick")
-	var spawn := ArenaLayout.spawn_position()
-	if not is_equal_approx(spawn.x, 19.0 * WorldMap.TILE_SIZE):
+	var spawn := ArenaLayout.SPAWN_TILE
+	for x in range(spawn.x - 2, spawn.x + 3):
+		for z in range(spawn.z - 8, spawn.z + 4):
+			for y in [3, 4, 5]:
+				if map.blocks_tank(Vector3i(x, y, z)):
+					failures.append("spawn lane is blocked at %s" % Vector3i(x, y, z))
+	var saw := {"brick": false, "stone": false, "steel": false, "bush": false}
+	var tall := 0
+	for x in WorldMap.ARENA_BLOCKS:
+		for z in WorldMap.ARENA_BLOCKS:
+			for level in 10:
+				var sample := Vector3i(x * 3 + 1, WorldMap.FLOOR_TOP + level * 3, z * 3 + 1)
+				var kind := map.stored_type(sample)
+				if kind == WorldMap.Type.BRICK:
+					saw["brick"] = true
+				elif kind == WorldMap.Type.STONE:
+					saw["stone"] = true
+				elif kind == WorldMap.Type.STEEL:
+					saw["steel"] = true
+				elif kind == WorldMap.Type.BUSH:
+					saw["bush"] = true
+				if kind != WorldMap.Type.EMPTY and kind != WorldMap.Type.FLOOR and level >= 8:
+					tall += 1
+	for name in ["brick", "stone", "steel", "bush"]:
+		if not bool(saw[name]):
+			failures.append("arena is missing %s" % name)
+	if tall < 1:
+		failures.append("no wall reaches about 27 m")
+	var front := spawn.z
+	while front > 0 and not map.blocks_tank(Vector3i(spawn.x, 4, front)):
+		front -= 1
+	var back := spawn.z
+	while back < WorldMap.TILE_MAX and not map.blocks_tank(Vector3i(spawn.x, 4, back)):
+		back += 1
+	if back - front < 100:
+		failures.append("open stretch is %d m, wanted about 100" % (back - front))
+	var at := ArenaLayout.spawn_position()
+	if not is_equal_approx(at.x, float(spawn.x) * WorldMap.TILE_SIZE):
 		failures.append("spawn is off the tile grid")
 
 
@@ -222,7 +352,7 @@ func _check_open_side(failures: PackedStringArray) -> void:
 func _check_hitscan(failures: PackedStringArray) -> void:
 	var map := WorldMap.new()
 	map.set_full_block(Vector3i(2, 1, 2), WorldMap.Type.BRICK)
-	var origin := Vector3(3.75, 2.25, 6.0)
+	var origin := Vector3(7.5, 4.5, 12.0)
 	var hit := Hitscan.raycast(map, origin, Vector3(0, 0, -1), 8.0)
 	if not bool(hit["hit"]) or hit["tile"] != Vector3i(7, 4, 8):
 		failures.append("ray did not strike tile (7,4,8), got %s" % hit["tile"])
@@ -298,6 +428,39 @@ func _same(a: Array, b: Array) -> bool:
 		if a[i] != b[i]:
 			return false
 	return true
+
+
+func _count_box(map: WorldMap, lo: Vector3i, hi: Vector3i) -> int:
+	var count := 0
+	for x in range(lo.x, hi.x + 1):
+		for y in range(lo.y, hi.y + 1):
+			for z in range(lo.z, hi.z + 1):
+				if map.is_solid(Vector3i(x, y, z)):
+					count += 1
+	return count
+
+
+func _region_count(map: WorldMap, hit: Vector3i, normal: Vector3i, level: int) -> int:
+	var size := WorldMap.hole_size(WorldMap.Type.BRICK, level)
+	var axis := 0
+	if absi(normal.y) >= absi(normal.x) and absi(normal.y) >= absi(normal.z):
+		axis = 1
+	elif absi(normal.z) > absi(normal.x):
+		axis = 2
+	var u_axis := (axis + 1) % 3
+	var v_axis := (axis + 2) % 3
+	var start := -int(size / 2)
+	var count := 0
+	for u in size:
+		for v in size:
+			for depth in WorldMap.HOLE_DEPTH:
+				var tile := hit
+				tile[u_axis] += start + u
+				tile[v_axis] += start + v
+				tile[axis] += -normal[axis] * depth
+				if map.is_solid(tile):
+					count += 1
+	return count
 
 
 func _contains(cells: Array, tile: Vector3i) -> bool:

@@ -7,7 +7,9 @@ const CHUNK_TILES := 24
 const _TYPES: Array[int] = [
 	WorldMap.Type.FLOOR,
 	WorldMap.Type.BRICK,
+	WorldMap.Type.STONE,
 	WorldMap.Type.STEEL,
+	WorldMap.Type.BUSH,
 	WorldMap.Type.RUBBLE,
 ]
 
@@ -26,9 +28,13 @@ func _ready() -> void:
 func rebuild_all() -> void:
 	for key in _chunks.keys():
 		_free_chunk(key)
-	for x in 2:
-		for z in 2:
-			_rebuild(Vector3i(x, 0, z))
+	var span := WorldMap.idiv(WorldMap.TILE_MAX, CHUNK_TILES) + 1
+	for x in span:
+		for z in span:
+			var top := map.chunk_column_top(x, z)
+			var layers := WorldMap.idiv(top, CHUNK_TILES) + 1
+			for y in layers:
+				_rebuild(Vector3i(x, y, z))
 
 
 func rebuild_tiles(tiles: Array) -> void:
@@ -63,15 +69,17 @@ func _flush() -> void:
 	for index in dirty.keys():
 		if index.x < 0 or index.y < 0 or index.z < 0:
 			continue
-		if index.x > 1 or index.z > 1 or index.y > 0:
-			continue
 		_rebuild(index)
 
 
 func _rebuild(index: Vector3i) -> void:
 	_free_chunk(index)
 	var origin := _origin(index)
-	var size := Vector3i(CHUNK_TILES, CHUNK_TILES, CHUNK_TILES)
+	var top := map.chunk_column_top(index.x, index.z)
+	if top < origin.y:
+		return
+	var y_size := mini(CHUNK_TILES, top - origin.y + 1)
+	var size := Vector3i(CHUNK_TILES, y_size, CHUNK_TILES)
 	var dims := size + Vector3i(2, 2, 2)
 	var volume := PackedByteArray()
 	volume.resize(dims.x * dims.y * dims.z)
@@ -111,10 +119,14 @@ func _material(type_id: int) -> ShaderMaterial:
 	mat.shader = _shader
 	mat.set_shader_parameter("albedo", _albedo(type_id))
 	mat.set_shader_parameter("tile_size", WorldMap.TILE_SIZE)
-	mat.set_shader_parameter("mortar", 0.07)
+	mat.set_shader_parameter("style", _style(type_id))
+	mat.set_shader_parameter("mortar", 0.045 if type_id == WorldMap.Type.BUSH else 0.09)
 	if type_id == WorldMap.Type.STEEL:
-		mat.set_shader_parameter("metallic", 0.35)
-		mat.set_shader_parameter("roughness", 0.42)
+		mat.set_shader_parameter("metallic", 0.42)
+		mat.set_shader_parameter("roughness", 0.38)
+	elif type_id == WorldMap.Type.BUSH:
+		mat.set_shader_parameter("metallic", 0.0)
+		mat.set_shader_parameter("roughness", 0.78)
 	else:
 		mat.set_shader_parameter("metallic", 0.0)
 		mat.set_shader_parameter("roughness", 0.9)
@@ -122,16 +134,36 @@ func _material(type_id: int) -> ShaderMaterial:
 	return mat
 
 
+func _style(type_id: int) -> int:
+	match type_id:
+		WorldMap.Type.STONE:
+			return 1
+		WorldMap.Type.STEEL:
+			return 2
+		WorldMap.Type.BUSH:
+			return 3
+		WorldMap.Type.FLOOR:
+			return 4
+		WorldMap.Type.RUBBLE:
+			return 5
+		_:
+			return 0
+
+
 func _albedo(type_id: int) -> Color:
 	match type_id:
 		WorldMap.Type.BRICK:
-			return Color(0.76, 0.3, 0.15)
+			return Color(0.74, 0.26, 0.13)
+		WorldMap.Type.STONE:
+			return Color(0.58, 0.57, 0.54)
 		WorldMap.Type.STEEL:
-			return Color(0.74, 0.78, 0.82)
+			return Color(0.73, 0.77, 0.81)
+		WorldMap.Type.BUSH:
+			return Color(0.2, 0.46, 0.14)
 		WorldMap.Type.RUBBLE:
-			return Color(0.46, 0.2, 0.11)
+			return Color(0.45, 0.26, 0.14)
 		_:
-			return Color(0.58, 0.4, 0.22)
+			return Color(0.56, 0.4, 0.22)
 
 
 func _free_chunk(index: Vector3i) -> void:

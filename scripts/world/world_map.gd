@@ -6,18 +6,21 @@ extends RefCounted
 ## other masks on the same slot (slabs, corners, …), including masks that span
 ## neighbouring slots for multi-cell beams.
 
-const TILE_SIZE := 0.5
+const TILE_SIZE := 1.0
 const TILES_PER_BLOCK := 3
 const FULL_MASK := (1 << 27) - 1
 const FLOOR_TOP := 3
-const ARENA_BLOCKS := 13
+const ARENA_BLOCKS := 84
 const TILE_MAX := ARENA_BLOCKS * TILES_PER_BLOCK - 1
-const HEIGHT_MAX := 8 * TILES_PER_BLOCK - 1
+const HEIGHT_MAX := 12 * TILES_PER_BLOCK - 1
+const CHUNK_TILES := 24
+## Visual height of a rubble tile, as a fraction of TILE_SIZE. Heaps stay low.
+const RUBBLE_HEIGHT := 0.22
+const HOLE_DEPTH := 3
 
-enum Type { EMPTY = 0, BRICK = 1, STEEL = 2, FLOOR = 3, RUBBLE = 4 }
+enum Type { EMPTY = 0, BRICK = 1, STEEL = 2, FLOOR = 3, RUBBLE = 4, STONE = 5, BUSH = 6 }
 
-const BLAST_RADIUS := 1
-const DEBRIS_BUDGET := 40
+const DEBRIS_BUDGET := 72
 
 
 class Slot:
@@ -36,6 +39,8 @@ class Slot:
 
 var _blocks: Dictionary = {}
 var rubble_count: int = 0
+## Highest tile written in each chunk column. The implicit floor is the default.
+var _column_top: Dictionary = {}
 ## Tiles already reserved as rubble whose mesh waits until the cosmetic flight ends.
 var _concealed: Dictionary = {}
 
@@ -82,11 +87,18 @@ func set_full_block(block: Vector3i, type: int) -> void:
 	slot.mask = FULL_MASK
 	slot.tiles.fill(type)
 	_blocks[block] = slot
+	_note_height(Vector3i(block.x * TILES_PER_BLOCK + 2, block.y * TILES_PER_BLOCK + 2, block.z * TILES_PER_BLOCK + 2))
+
+
+func set_tile(tile: Vector3i, type: int) -> void:
+	_write_tile(tile, type)
 
 
 func stored_type(tile: Vector3i) -> int:
 	if not _in_bounds(tile):
 		return Type.EMPTY
+	if tile.y < FLOOR_TOP:
+		return Type.FLOOR
 	var slot: Slot = _blocks.get(block_of(tile))
 	if slot == null:
 		return Type.EMPTY
@@ -106,9 +118,31 @@ func is_solid(tile: Vector3i) -> bool:
 	return stored_type(tile) != Type.EMPTY
 
 
-func is_breakable(tile: Vector3i) -> bool:
+func blocks_tank(tile: Vector3i) -> bool:
 	var kind := stored_type(tile)
-	return kind == Type.BRICK or kind == Type.RUBBLE
+	return kind == Type.BRICK or kind == Type.STEEL or kind == Type.STONE or kind == Type.BUSH
+
+
+func chunk_column_top(cx: int, cz: int) -> int:
+	return int(_column_top.get(Vector2i(cx, cz), FLOOR_TOP - 1))
+
+
+static func penetrates(kind: int, level: int) -> bool:
+	if kind == Type.BRICK or kind == Type.RUBBLE:
+		return true
+	if kind == Type.STONE:
+		return level >= 2
+	if kind == Type.STEEL:
+		return level >= 3
+	if kind == Type.BUSH:
+		return true
+	return false
+
+
+static func hole_size(kind: int, level: int) -> int:
+	if kind == Type.BUSH:
+		return 3
+	return 3 * clampi(level, 1, 3)
 
 
 func conceal_rubble(tile: Vector3i) -> void:
@@ -138,27 +172,22 @@ func write_rubble(tile: Vector3i) -> void:
 	_write_tile(tile, Type.RUBBLE)
 
 
-func plan_shot(hit: Vector3i, open_normal: Vector3i = Vector3i.ZERO) -> Dictionary:
-	var kind := tile_type(hit)
+func plan_shot(hit: Vector3i, open_normal: Vector3i = Vector3i.ZERO, level: int = 1) -> Dictionary:
+	var kind := stored_type(hit)
 	var result := {
 		"kind": kind,
 		"cleared": [] as Array[Vector3i],
 		"rubble": [] as Array[Vector3i],
 	}
-	if kind != Type.BRICK and kind != Type.RUBBLE:
+	if not penetrates(kind, level):
 		return result
-	var cleared: Array[Vector3i] = []
-	for x in range(hit.x - BLAST_RADIUS, hit.x + BLAST_RADIUS + 1):
-		for y in range(hit.y - BLAST_RADIUS, hit.y + BLAST_RADIUS + 1):
-			for z in range(hit.z - BLAST_RADIUS, hit.z + BLAST_RADIUS + 1):
-				var tile := Vector3i(x, y, z)
-				var dx := absi(x - hit.x)
-				var dy := absi(y - hit.y)
-				var dz := absi(z - hit.z)
-				if maxi(dx, maxi(dy, dz)) > BLAST_RADIUS:
-					continue
-				if is_breakable(tile):
-					cleared.append(tile)
+	var normal := open_normal
+	if normal == Vector3i.ZERO:
+		normal = Vector3i(0, 0, 1)
+	var size := hole_size(kind, level)
+	var cleared := _carve(hit, normal, size, kind, level)
+	if cleared.is_empty():
+		return result
 	cleared.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
 		if a.y != b.y:
 			return a.y < b.y
@@ -166,12 +195,19 @@ func plan_shot(hit: Vector3i, open_normal: Vector3i = Vector3i.ZERO) -> Dictiona
 			return a.z < b.z
 		return a.x < b.x
 	)
+	var lo := cleared[0]
+	var hi := cleared[0]
+	for tile in cleared:
+		lo = lo.min(tile)
+		hi = hi.max(tile)
 	var sim := duplicate_map()
 	for tile in cleared:
 		sim.clear_tile(tile)
 	var rubble: Array[Vector3i] = []
-	for i in cleared.size():
-		var rest := _resting_tile(sim, cleared[i], hit, i, open_normal)
+	for _i in cleared.size():
+		var rest := _find_ground(sim, hit, normal, lo, hi)
+		if rest.y < 0:
+			break
 		sim.write_rubble(rest)
 		rubble.append(rest)
 	result["cleared"] = cleared
@@ -179,11 +215,31 @@ func plan_shot(hit: Vector3i, open_normal: Vector3i = Vector3i.ZERO) -> Dictiona
 	return result
 
 
+## Low rubble around a point. Used when a tank shatters. Never stacks, never
+## replaces a solid wall tile.
+func plan_ground_rubble(origin: Vector3i, count: int, open_normal: Vector3i = Vector3i(0, 0, 1)) -> Array[Vector3i]:
+	var sim := duplicate_map()
+	var out: Array[Vector3i] = []
+	var lo := Vector3i(999999, 999999, 999999)
+	var hi := Vector3i(-999999, -999999, -999999)
+	var normal := open_normal if open_normal != Vector3i.ZERO else Vector3i(0, 0, 1)
+	for _i in count:
+		var rest := _find_ground(sim, origin, normal, lo, hi)
+		if rest.y < 0:
+			break
+		sim.write_rubble(rest)
+		out.append(rest)
+	return out
+
+
 func apply_plan(plan: Dictionary) -> void:
 	for tile in plan["cleared"]:
 		clear_tile(tile)
 	for tile in plan["rubble"]:
-		write_rubble(tile)
+		var cell: Vector3i = tile
+		if cell.y < 0:
+			continue
+		write_rubble(cell)
 
 
 func commit_rubble_tile(tile: Vector3i) -> void:
@@ -218,6 +274,15 @@ func _write_tile(tile: Vector3i, type: int) -> void:
 	slot.tiles[bit] = type
 	if type == Type.RUBBLE:
 		rubble_count += 1
+	if type != Type.EMPTY:
+		_note_height(tile)
+
+
+func _note_height(tile: Vector3i) -> void:
+	var key := Vector2i(idiv(tile.x, CHUNK_TILES), idiv(tile.z, CHUNK_TILES))
+	var prev := int(_column_top.get(key, FLOOR_TOP - 1))
+	if tile.y > prev:
+		_column_top[key] = tile.y
 
 
 func _in_bounds(tile: Vector3i) -> bool:
@@ -228,36 +293,70 @@ func _in_bounds(tile: Vector3i) -> bool:
 	)
 
 
-func _resting_tile(sim: WorldMap, origin: Vector3i, hit: Vector3i, seq: int, open_normal: Vector3i = Vector3i.ZERO) -> Vector3i:
-	var sx := signi(origin.x - hit.x)
-	var sz := signi(origin.z - hit.z)
-	if open_normal.x != 0 and sx != open_normal.x:
-		sx = open_normal.x
-	if open_normal.z != 0 and sz != open_normal.z:
-		sz = open_normal.z
-	if sx == 0 and sz == 0:
-		var ring: Array[Vector2i] = [
-			Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1),
-			Vector2i(1, 1), Vector2i(-1, 1), Vector2i(-1, -1), Vector2i(1, -1),
-		]
-		var dir: Vector2i = ring[seq % ring.size()]
-		sx = dir.x
-		sz = dir.y
-	var hop := 1 + (hash4(origin.x, origin.y, origin.z, seq) % 2)
-	var fallback := Vector3i(origin.x, FLOOR_TOP, origin.z)
-	for step in 4:
-		var x := clampi(origin.x + sx * (hop + step), 0, TILE_MAX)
-		var z := clampi(origin.z + sz * (hop + step), 0, TILE_MAX)
-		var y := _stack_y(sim, x, z)
-		var placed := Vector3i(x, y, z)
-		fallback = placed
-		if not sim.is_solid(Vector3i(x, FLOOR_TOP, z)):
-			return placed
-	return fallback
+func _carve(hit: Vector3i, normal: Vector3i, size: int, kind: int, level: int) -> Array[Vector3i]:
+	var axis := _dominant_axis(normal)
+	var u_axis := (axis + 1) % 3
+	var v_axis := (axis + 2) % 3
+	var into := -normal
+	var start := -idiv(size, 2)
+	var cleared: Array[Vector3i] = []
+	for u in size:
+		for v in size:
+			for depth in HOLE_DEPTH:
+				var tile := hit
+				tile[u_axis] += start + u
+				tile[v_axis] += start + v
+				tile[axis] += into[axis] * depth
+				if not _in_hole(tile, kind, level):
+					continue
+				cleared.append(tile)
+	return cleared
 
 
-func _stack_y(sim: WorldMap, x: int, z: int) -> int:
-	var y := FLOOR_TOP
-	while y <= HEIGHT_MAX and sim.is_solid(Vector3i(x, y, z)):
-		y += 1
-	return mini(y, HEIGHT_MAX)
+func _in_hole(tile: Vector3i, kind: int, level: int) -> bool:
+	var there := stored_type(tile)
+	if there == Type.EMPTY or there == Type.FLOOR:
+		return false
+	if kind == Type.BUSH:
+		return there == Type.BUSH
+	if there == Type.BUSH:
+		return false
+	return penetrates(there, level)
+
+
+func _find_ground(sim: WorldMap, hit: Vector3i, normal: Vector3i, lo: Vector3i, hi: Vector3i) -> Vector3i:
+	var fwd := Vector3i(signi(normal.x), 0, signi(normal.z))
+	if fwd == Vector3i.ZERO:
+		fwd = Vector3i(0, 0, 1)
+	var side := Vector3i(-fwd.z, 0, fwd.x)
+	for ring in range(1, 40):
+		for s in range(-ring, ring + 1):
+			var cell := Vector3i(
+				hit.x + fwd.x * ring + side.x * s,
+				FLOOR_TOP,
+				hit.z + fwd.z * ring + side.z * s,
+			)
+			if not _in_bounds(cell):
+				continue
+			if _inside(cell, lo, hi):
+				continue
+			if sim.is_solid(cell):
+				continue
+			return cell
+	return Vector3i(-1, -1, -1)
+
+
+func _inside(cell: Vector3i, lo: Vector3i, hi: Vector3i) -> bool:
+	return (
+		cell.x >= lo.x and cell.x <= hi.x
+		and cell.y >= lo.y and cell.y <= hi.y
+		and cell.z >= lo.z and cell.z <= hi.z
+	)
+
+
+func _dominant_axis(normal: Vector3i) -> int:
+	if absi(normal.x) >= absi(normal.y) and absi(normal.x) >= absi(normal.z):
+		return 0
+	if absi(normal.y) >= absi(normal.z):
+		return 1
+	return 2

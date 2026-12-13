@@ -93,11 +93,46 @@ Kompresja tekstur ETC2/ASTC jest włączona z myślą o Androidzie. Windowsowy p
 
 Git LFS nie jest włączone. W etapie 0 nie ma dużych binariów. Pliki `.vox` tej skali mieszczą się w zwykłym gicie. LFS wraca do rozmowy, gdy pojawi się plik blisko limitu 100 MB albo ciężki pakiet dźwięku.
 
+## Etap 1 — skala
+
+1 kafelek = 1 m. 1 blok = 3×3×3 kafelki = 3 m. Czołg ma około jednego bloku (ok. 3 m długości). Arena testowa ma 84×84 bloki, czyli 252×252 m.
+
+Ściany mają 9–27 m wysokości (3–9 bloków) i 6–15 m grubości (2–5 bloków). Między dwiema liniami muru jest około 100 m otwartej przestrzeni. Są przerwy, blanki i nierówna korona. Kamera stoi wyżej i dalej niż na małej arenie, z węższym polem widzenia, plus lekka mgła odległości.
+
+## Etap 1 — materiały
+
+| Materiał | Wygląd | Pocisk |
+| --- | --- | --- |
+| Cegła | czerwień, spoina | pęka od poziomu 1 |
+| Kamień | szare, nieregularne ciosy | pęka od poziomu 2 |
+| Stal | nitowane panele | pęka od poziomu 3 |
+| Krzak | zielone kafelki liści | każdy poziom, tylko pole 3×3 m |
+| Podłoga | ciepła ziemia | nie pęka |
+| Gruz | niska sterta | nie odbudowuje muru |
+
+Każdy blok ma czytać się jako 27 małych kafelków: faza i przyciemnienie krawędzi, lekka zmiana koloru, vertex AO. To nie są gładkie pudła z jedną teksturą.
+
+## Etap 1 — moc pocisku
+
+Poziom jest stałą do testów. Klawisze 1, 2 i 3 ustawiają go wprost. Później podnosi go pistolet, o jeden poziom na podniesienie (1→2→3), a nie od razu na maksimum. Gwiazdki odpowiadają za szybkostrzelność i liczbę pocisków naraz, nie za przebicie.
+
+Dziura jest na licu ściany i ma około 3 m głębokości.
+
+| Poziom | Otwór na licu | Przebija |
+| --- | --- | --- |
+| 1 | 3×3 m | cegła, gruz |
+| 2 | 6×6 m | cegła, gruz, kamień |
+| 3 | 9×9 m | cegła, gruz, kamień, stal |
+
+Materiał, którego poziom nie bierze, daje iskrę i rykoszet. Podłoga nigdy nie pęka. Krzak przy każdym poziomie traci tylko pole 3×3 m.
+
+Zniszczony materiał zostaje pusty na stałe. Gruz nie wraca w wybitą dziurę i nie układa się w pełne kafelki muru. Ląduje na ziemi przed ścianą, jako niska sterta (ułamek metra). Czołg przejeżdża takie sterty i gruz po rozbitym czołgu; pełny kafelek cegły, kamienia, stali albo krzaka nadal go zatrzymuje.
+
 ## Etap 1 — jak się gra
 
-Arena testowa, około 13×13 bloków. Podłoga, ceglane ściany o wysokości 1–3 bloków w nierównym układzie, kilka słupów stali. Czołg gracza 1 jest żółto-złoty, złożony z własnych kostek. Nie jest kalką sprite’a z NES-a.
+Czołg gracza 1 jest żółto-złoty, złożony z małych wokselów: kadłub, gąsienice, wieża, lufa. Nie jest kalką sprite’a z NES-a. W arenie stoją 2–3 nieruchome czołgi-cele. Trafiony czołg rozpada się na swoje woksele. One zostają na mapie jako ten sam niski, deterministyczny gruz co cegła.
 
-Ruch jest czołgowy, na czterech kursach siatki. W i góra drążka jadą naprzód wzdłuż kadłuba. S i dół drążka cofają prosto, bez obracania czołgu. A, D i boki drążka kręcą kadłub o 90° w miejscu: krótki, gładki obrót, jedno stuknięcie to jeden krok, drugie stuknięcie w trakcie obrotu czeka w kolejce, a przytrzymanie powtarza krok po krótkiej pauzie. Drążek jest kwantowany do czterech stron, z martwą strefą. Kamera zostaje za rufą i dogania kurs z lekkim opóźnieniem. Wieżyczka patrzy tam, gdzie kadłub. Nie kręci się na boki. Lufa unosi się i opuszcza, mniej więcej od −18° do +50°.
+Ruch jest czołgowy, na czterech kursach siatki. W i góra drążka jadą naprzód wzdłuż kadłuba. S i dół drążka cofają prosto, bez obracania czołgu. A, D i boki drążka kręcą kadłub o 90° w miejscu: krótki, gładki obrót, jedno stuknięcie to jeden krok, drugie stuknięcie w trakcie obrotu czeka w kolejce, a przytrzymanie powtarza krok po krótkiej pauzie. Drążek jest kwantowany do czterech stron, z martwą strefą. Kamera zostaje za rufą i dogania kurs z lekkim opóźnieniem. Wieżyczka patrzy tam, gdzie kadłub. Nie kręci się na boki. Lufa unosi się i opuszcza, mniej więcej od −18° do +50°. Z lufy wychodzi krótka, półprzezroczysta linia celowania (kilka metrów prostego toru pocisku).
 
 Sterowanie, to samo w buildzie web (Safari na iPhonie) i na Windowsie:
 
@@ -106,19 +141,19 @@ Sterowanie, to samo w buildzie web (Safari na iPhonie) i na Windowsie:
 | Dotyk | lewy drążek, cztery strony | prawy drążek, góra i dół | duży przycisk PUUF |
 | Klawiatura i mysz | WASD (W naprzód, S wstecz, A/D obrót) | strzałka w górę i w dół, także kółko myszy | spacja albo lewy przycisk |
 
-Na desktopie zostaje emulacja dotyku myszą, więc drążki da się sprawdzić bez telefonu. Licznik (FPS, lecące odłamki, kafelki gruzu) jest schowany. Otwiera go F3 albo przycisk DBG.
+Na desktopie zostaje emulacja dotyku myszą, więc drążki da się sprawdzić bez telefonu. Licznik (FPS, lecące odłamki, kafelki gruzu, moc pocisku) jest schowany. Otwiera go F3 albo przycisk DBG. Klawisze 1, 2 i 3 ustawiają moc pocisku.
 
-Naraz leci jeden pocisk. Limit i krótki cooldown są stałymi, da się je zmienić w jednym miejscu. Pocisk leci prosto, razem z pochyleniem lufy. Trafienie w cegłę albo w gruz kasuje kafelki w małym promieniu (sąsiedztwo Czebyszewa 1), nie cały blok, chyba że trafiony kafelek jest środkiem pełnej kostki. Stal na razie nie pęka: zwykły pocisk rysuje iskrę i się odbija. Stal zacznie pękać dopiero po ulepszeniu czołgu, w późniejszym etapie. Podłoga nie pęka.
+Naraz leci jeden pocisk. Limit i krótki cooldown są stałymi, da się je zmienić w jednym miejscu. Pocisk leci prosto, razem z pochyleniem lufy. Linia celowania powtarza ten tor.
 
-Zniszczone kafelki lecą krótko jako ciała Jolt. Jest budżet aktywnych ciał. Fizyka jest tylko lotem. Miejsce, w którym kafelek zostaje, liczą reguły na liczbach całkowitych, te same przy tym samym trafieniu. Gruz kładzie się po otwartej stronie ściany, nie w głąb muru. Po locie kafelek wraca do danych chunka jako gruz. Gruz nie znika, stoi i da się o niego zawadzić. Drugi strzał widzi te pola już w danych, nawet zanim kostka wizualnie osiądzie, więc dwa wybuchy nie kładą dwóch kafelek w jednym polu.
+Zniszczone kafelki lecą krótko jako ciała Jolt, z obrotem. Jest budżet aktywnych ciał; reszta to tanie odłamki bez fizyki. Fizyka jest tylko lotem. Miejsce, w którym kafelek zostaje, liczą reguły na liczbach całkowitych, te same przy tym samym trafieniu. Gruz kładzie się na otwartej ziemi przed ścianą, nigdy w wybitej objętości i nigdy wyżej niż jedna niska warstwa. Po locie kafelek wraca do danych chunka jako gruz. Gruz nie znika. Drugi strzał widzi te pola już w danych, nawet zanim kostka wizualnie osiądzie, więc dwa wybuchy nie kładą dwóch kafelek w jednym polu.
 
 Przy strzale i przy trafieniu: błysk z lufy, pył, lekkie trzęsienie kamery. Dźwięku jeszcze nie ma. Jest zaczep `Sound.play`, żeby etap 5 podłączył własne sample bez ruszania miejsc wywołania.
 
-Na Windowsie (Forward+) są miękkie cienie, ambient occlusion i lekka głębia ostrości. Build web zostaje przy Compatibility, jednym wątku, bez głębi ostrości i bez SSAO. Vertex AO i spoiny na ścianach są w obu.
+Na Windowsie (Forward+) są ciepłe światło, miękkie cienie, ambient occlusion i lekka głębia ostrości. Build web zostaje przy Compatibility, jednym wątku, bez głębi ostrości i bez SSAO. Vertex AO, faza kafelka i mgła odległości są w obu.
 
 ## Na później, nie w etapie 1
 
-Bonusy w duchu oryginału są zatwierdzone, ale jeszcze ich nie ma: hełm, łopata, zegar, granat, gwiazdka, życie. Grafika ma być własna, nie sprite z NES-a. Katalog kształtów, dekoracje, woda, krzak, lód, orzeł, AI, sieć, menu i dźwięk zostają przy swoich etapach.
+Bonusy w duchu oryginału są zatwierdzone, ale jeszcze ich nie ma: hełm, łopata, zegar, granat, gwiazdka, życie, pistolet. Grafika ma być własna, nie sprite z NES-a. Pistolet podnosi moc pocisku o jeden poziom na sztukę (1→2→3). Gwiazdka podnosi szybkostrzelność i liczbę pocisków, nie przebicie. Katalog kształtów, woda, lód, orzeł, AI, sieć, menu i dźwięk zostają przy swoich etapach. Krzak jest już w arenie testowej jako materiał do strzału.
 
 ## Czego ten dokument nie uruchamia
 

@@ -7,6 +7,8 @@ var direction := Vector3.FORWARD
 var speed := 22.0
 var max_distance := 36.0
 var map: WorldMap
+var arena: Node
+var power := 1
 var _travelled := 0.0
 
 
@@ -44,8 +46,21 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 		return
 	var result := Hitscan.raycast(map, global_position, dir, step)
+	var tile_distance := step + 1.0
+	if bool(result["hit"]):
+		tile_distance = float(result["distance"])
+	if arena != null and arena.has_method("nearest_target"):
+		var tank_hit: Dictionary = arena.nearest_target(global_position, dir, step)
+		if bool(tank_hit.get("hit", false)) and float(tank_hit["distance"]) <= tile_distance:
+			global_position += dir * float(tank_hit["distance"])
+			tank_hit["power"] = power
+			tank_hit["normal"] = _snapped_normal(dir)
+			finished.emit(tank_hit, global_position)
+			queue_free()
+			return
 	if bool(result["hit"]):
 		global_position += dir * float(result["distance"])
+		result["power"] = power
 		finished.emit(result, global_position)
 		queue_free()
 		return
@@ -54,3 +69,12 @@ func _physics_process(delta: float) -> void:
 	if _travelled >= max_distance - 0.001:
 		finished.emit({"hit": false}, global_position)
 		queue_free()
+
+
+func _snapped_normal(dir: Vector3) -> Vector3i:
+	var axis := dir.abs()
+	if axis.x >= axis.y and axis.x >= axis.z:
+		return Vector3i(-1 if dir.x > 0.0 else 1, 0, 0)
+	if axis.y >= axis.z:
+		return Vector3i(0, -1 if dir.y > 0.0 else 1, 0)
+	return Vector3i(0, 0, -1 if dir.z > 0.0 else 1)

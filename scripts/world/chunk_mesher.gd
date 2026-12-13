@@ -107,7 +107,7 @@ static func _mesh_direction(
 				for uu in height:
 					for vv in width:
 						used[(u + uu) * v_size + v + vv] = 1
-				_emit_quad(volume, dims, volume_origin, axis, slice, u_axis, v_axis, u, v, height, width, normal, tile_size, verts, normals, colors, indices)
+				_emit_quad(volume, dims, volume_origin, axis, slice, u_axis, v_axis, u, v, height, width, normal, tile_size, type_id, verts, normals, colors, indices)
 
 
 static func _emit_quad(
@@ -124,6 +124,7 @@ static func _emit_quad(
 	v_len: int,
 	normal: Vector3i,
 	tile_size: float,
+	type_id: int,
 	verts: PackedVector3Array,
 	normals: PackedVector3Array,
 	colors: PackedColorArray,
@@ -150,9 +151,18 @@ static func _emit_quad(
 	var cell := _compose(axis, slice, u_axis, u, v_axis, v)
 	var world_cell := (volume_origin + Vector3i.ONE) + cell
 	var variation := 0.9 + 0.1 * float(WorldMap.hash4(world_cell.x, world_cell.y, world_cell.z, _salt(normal)) % 8) / 8.0
+	var squat := type_id == WorldMap.Type.RUBBLE
+	var drop := tile_size * (1.0 - WorldMap.RUBBLE_HEIGHT)
+	var top_y := (volume_origin + qmax).y
 	for i in 4:
 		var ao := _vertex_ao(volume, dims, corners[i], normal, qmin, qmax)
-		verts.append(Vector3(volume_origin + corners[i]) * tile_size)
+		var grid: Vector3i = volume_origin + corners[i]
+		var pos := Vector3(grid) * tile_size
+		if squat and normal.y > 0:
+			pos.y -= drop
+		elif squat and normal.y == 0 and grid.y == top_y and qmax.y != qmin.y:
+			pos.y -= drop
+		verts.append(pos)
 		normals.append(world_n)
 		var shade: float = (0.45 + 0.55 * (ao / 3.0)) * variation
 		colors.append(Color(shade, shade, shade))

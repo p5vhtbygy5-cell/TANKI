@@ -24,7 +24,7 @@ static func raycast(map: WorldMap, origin: Vector3, direction: Vector3, max_dist
 	var travelled := 0.0
 	if map.is_solid(tile):
 		return {"hit": true, "tile": tile, "normal": Vector3i.ZERO, "distance": 0.0}
-	for _i in 96:
+	for _i in 900:
 		if side.x <= side.y and side.x <= side.z:
 			travelled = side.x
 			if travelled > max_distance:

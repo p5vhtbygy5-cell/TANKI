@@ -52,7 +52,7 @@ Ostatnia linia przy sukcesie to `STAGE1_OK`.
 
 Dotyk (także myszą na Windowsie, bo emulacja dotyku jest włączona): lewy drążek — góra naprzód, dół wstecz bez obrotu, boki obrót o 90°. Prawy drążek podnosi i opuszcza lufę. Duży przycisk PUUF strzela.
 
-Klawiatura: W — naprzód. S — wstecz, bez obracania czołgu. A/D — obrót o 90° w miejscu (jedno stuknięcie, jeden krok; przytrzymanie powtarza). Strzałka w górę — lufa w górę. Strzałka w dół — lufa w dół. Kółko myszy robi to samo. Spacja albo lewy przycisk — strzał. F3 albo przycisk DBG — FPS, lecące odłamki, kafelki gruzu.
+Klawiatura: W — naprzód. S — wstecz, bez obracania czołgu. A/D — obrót o 90° w miejscu (jedno stuknięcie, jeden krok; przytrzymanie powtarza). Strzałka w górę — lufa w górę. Strzałka w dół — lufa w dół. Kółko myszy robi to samo. Spacja albo lewy przycisk — strzał. Klawisze 1, 2 i 3 ustawiają moc pocisku. F3 albo przycisk DBG — FPS, lecące odłamki, kafelki gruzu, moc. Z lufy widać krótki tor pocisku.
 
 Wieżyczka patrzy tam, gdzie kadłub. Kręci się tylko lufa, w górę i w dół. Kamera zostaje za rufą.
 

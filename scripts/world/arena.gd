@@ -24,6 +24,7 @@ func _ready() -> void:
 	ui.name = "TouchControls"
 	add_child(ui)
 	$Tank.setup(self, map, ui)
+	_spawn_targets()
 	_follow_camera(0.0)
 
 
@@ -31,17 +32,25 @@ func _process(delta: float) -> void:
 	_follow_camera(delta)
 	_trauma = maxf(_trauma - delta * 1.7, 0.0)
 	if ui != null and ui.debug_open:
-		ui.set_debug_text("FPS %d\nodłamki %d\ngruz %d" % [
+		ui.set_debug_text("FPS %d\nodłamki %d\ngruz %d\nmoc %d" % [
 			Engine.get_frames_per_second(),
 			$Debris.get_child_count(),
 			map.rubble_count,
+			int($Tank.shell_power),
 		])
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F3:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	var key := event as InputEventKey
+	var code := key.physical_keycode if key.physical_keycode != 0 else key.keycode
+	if code == KEY_F3:
 		if ui != null:
 			ui.toggle_debug()
+		return
+	if code == KEY_1 or code == KEY_2 or code == KEY_3:
+		$Tank.set_shell_power(int(code - KEY_1) + 1)
 
 
 func add_trauma(amount: float) -> void:
@@ -52,6 +61,8 @@ func spawn_projectile(origin: Vector3, direction: Vector3) -> Node3D:
 	var shot := preload("res://scripts/combat/projectile.gd").new()
 	shot.direction = direction
 	shot.map = map
+	shot.arena = self
+	shot.power = int($Tank.shell_power)
 	shot.speed = Tuning.PROJECTILE_SPEED
 	shot.max_distance = Tuning.PROJECTILE_RANGE
 	add_child(shot)
@@ -93,47 +104,109 @@ func muzzle_flash(at: Vector3, direction: Vector3) -> void:
 	_puff(at + direction * 0.12, 4)
 
 
+func nearest_target(origin: Vector3, direction: Vector3, max_distance: float) -> Dictionary:
+	var best := -1.0
+	var found: Node = null
+	for node in get_tree().get_nodes_in_group("target_tank"):
+		var tank := node as Node3D
+		if tank == null or not is_instance_valid(tank):
+			continue
+		var distance: float = tank.ray_distance(origin, direction, max_distance)
+		if distance < 0.0:
+			continue
+		if best < 0.0 or distance < best:
+			best = distance
+			found = tank
+	if found == null:
+		return {"hit": false}
+	return {"hit": true, "distance": best, "tank": found}
+
+
 func _on_projectile_finished(hit: Dictionary, at: Vector3) -> void:
 	if not bool(hit.get("hit", false)):
 		return
+	if hit.get("tank") != null:
+		_shatter_tank(hit["tank"], hit.get("normal", Vector3i(0, 0, 1)))
+		return
 	var tile: Vector3i = hit["tile"]
 	var kind := map.stored_type(tile)
-	if kind == WorldMap.Type.STEEL:
-		Sound.play("impact_steel")
-		_spark_burst(at, hit["normal"])
-		add_trauma(0.34)
+	var power := int(hit.get("power", 1))
+	if not WorldMap.penetrates(kind, power):
+		if kind == WorldMap.Type.STEEL or kind == WorldMap.Type.STONE:
+			Sound.play("impact_steel")
+			_spark_burst(at, hit["normal"])
+			add_trauma(0.34)
+		else:
+			Sound.play("impact_blocked")
+			_puff(at, 5)
+			add_trauma(0.16)
 		return
-	if kind != WorldMap.Type.BRICK and kind != WorldMap.Type.RUBBLE:
-		Sound.play("impact_blocked")
-		_puff(at, 5)
-		add_trauma(0.16)
-		return
-	var plan := map.plan_shot(tile, hit["normal"])
+	var plan := map.plan_shot(tile, hit["normal"], power)
 	var cleared: Array = plan["cleared"]
 	if cleared.is_empty():
+		Sound.play("impact_blocked")
+		_spark_burst(at, hit["normal"])
 		return
 	var touched: Array[Vector3i] = []
 	for cell in cleared:
 		map.clear_tile(cell)
 		touched.append(cell)
-	var room := WorldMap.DEBRIS_BUDGET - $Debris.get_child_count()
-	var rests: Array = plan["rubble"]
-	for i in rests.size():
-		var rest: Vector3i = rests[i]
-		if room > 0:
-			map.conceal_rubble(rest)
-			_launch_debris(cleared[i], rest, tile, hit["normal"])
-			room -= 1
-		else:
-			map.write_rubble(rest)
-			touched.append(rest)
+	_spill_rubble(cleared, plan["rubble"], tile, hit["normal"], _chip_color(kind))
 	($Chunks as ChunkWorld).rebuild_tiles(touched)
 	Sound.play("impact_brick")
-	_puff(at, 8)
+	_puff(at, 14)
 	add_trauma(0.48)
 
 
-func _launch_debris(source: Vector3i, rest: Vector3i, hit: Vector3i, normal: Vector3i = Vector3i.ZERO) -> void:
+func _shatter_tank(tank: Node, normal: Vector3i) -> void:
+	if tank == null or not is_instance_valid(tank):
+		return
+	var bits: Array = tank.world_voxels()
+	var origin := Vector3i(
+		floori(tank.global_position.x / WorldMap.TILE_SIZE),
+		WorldMap.FLOOR_TOP,
+		floori(tank.global_position.z / WorldMap.TILE_SIZE),
+	)
+	var rests := map.plan_ground_rubble(origin, bits.size(), normal)
+	var sources: Array[Vector3i] = []
+	for bit in bits:
+		var at: Vector3 = bit["at"]
+		sources.append(Vector3i(
+			floori(at.x / WorldMap.TILE_SIZE),
+			clampi(floori(at.y / WorldMap.TILE_SIZE), 0, WorldMap.HEIGHT_MAX),
+			floori(at.z / WorldMap.TILE_SIZE),
+		))
+	_spill_rubble(sources, rests, origin, normal, Color(0.85, 0.62, 0.16))
+	($Chunks as ChunkWorld).rebuild_tiles(rests)
+	tank.queue_free()
+	_puff(tank.global_position + Vector3.UP, 18)
+	add_trauma(0.7)
+	Sound.play("impact_brick")
+
+
+func _spill_rubble(sources: Array, rests: Array, hit: Vector3i, normal: Vector3i, color: Color) -> void:
+	var room := WorldMap.DEBRIS_BUDGET - $Debris.get_child_count()
+	var limit := mini(sources.size(), rests.size())
+	for i in limit:
+		var rest: Vector3i = rests[i]
+		var source: Vector3i = sources[i]
+		if rest.y < 0:
+			continue
+		if room > 0 and i < 48:
+			map.conceal_rubble(rest)
+			_launch_debris(source, rest, hit, normal, color)
+			room -= 1
+		else:
+			map.write_rubble(rest)
+			if i % 4 == 0:
+				_cheap_chip(WorldMap.tile_center(source), color)
+	for i in range(limit, rests.size()):
+		var rest: Vector3i = rests[i]
+		if rest.y >= 0:
+			map.write_rubble(rest)
+
+
+func _launch_debris(source: Vector3i, rest: Vector3i, hit: Vector3i, normal: Vector3i = Vector3i.ZERO, color: Color = Color(0.7, 0.28, 0.14)) -> void:
 	var body := RigidBody3D.new()
 	body.collision_layer = 2
 	body.collision_mask = 3
@@ -142,10 +215,10 @@ func _launch_debris(source: Vector3i, rest: Vector3i, hit: Vector3i, normal: Vec
 	body.linear_damp = 0.4
 	body.angular_damp = 0.5
 	var box := BoxMesh.new()
-	box.size = Vector3.ONE * WorldMap.TILE_SIZE * 0.86
+	box.size = Vector3.ONE * WorldMap.TILE_SIZE * 0.62
 	var visual := MeshInstance3D.new()
 	visual.mesh = box
-	visual.material_override = _chip_material()
+	visual.material_override = _chip_material(color)
 	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _fancy else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var shape := CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
@@ -159,12 +232,12 @@ func _launch_debris(source: Vector3i, rest: Vector3i, hit: Vector3i, normal: Vec
 	away.y = 0.0
 	if away.length_squared() < 0.0001:
 		away = Vector3(0.35, 0.0, 0.2)
-	var hop := 2.3 + float(WorldMap.hash4(source.x, source.y, source.z, rest.x) % 5) * 0.28
-	body.linear_velocity = away.normalized() * 2.6 + Vector3.UP * hop
+	var hop := 3.2 + float(WorldMap.hash4(source.x, source.y, source.z, rest.x) % 5) * 0.45
+	body.linear_velocity = away.normalized() * 4.2 + Vector3.UP * hop
 	body.angular_velocity = Vector3(
-		float(WorldMap.hash4(source.x, 1, source.z, 2) % 7) - 3.0,
-		float(WorldMap.hash4(source.y, 3, rest.z, 4) % 7) - 3.0,
-		float(WorldMap.hash4(rest.x, 5, source.y, 6) % 7) - 3.0,
+		float(WorldMap.hash4(source.x, 1, source.z, 2) % 9) - 4.0,
+		float(WorldMap.hash4(source.y, 3, rest.z, 4) % 9) - 4.0,
+		float(WorldMap.hash4(rest.x, 5, source.y, 6) % 9) - 4.0,
 	)
 	var token := rest
 	get_tree().create_timer(Tuning.DEBRIS_LIFETIME).timeout.connect(func() -> void:
@@ -236,8 +309,8 @@ func _follow_camera(delta: float) -> void:
 		ahead = tank.facing
 	else:
 		ahead = ahead.normalized()
-	var look: Vector3 = tank.global_position + Vector3.UP * 1.12
-	var desired: Vector3 = tank.global_position - ahead * 7.1 + Vector3.UP * 3.45
+	var look: Vector3 = tank.global_position + Vector3.UP * 1.5
+	var desired: Vector3 = tank.global_position - ahead * 18.0 + Vector3.UP * 8.4
 	if not _camera_ready:
 		cam.global_position = desired
 		_camera_ready = true
@@ -268,9 +341,17 @@ func _style_world() -> void:
 	env.ambient_light_energy = 0.9
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 6.0
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = Color(0.86, 0.72, 0.52)
+	env.fog_density = 0.002
+	env.fog_depth_begin = 48.0
+	env.fog_depth_end = 220.0
+	env.fog_depth_curve = 1.2
+	env.fog_aerial_perspective = 0.4
 	if _fancy:
 		env.ssao_enabled = true
-		env.ssao_radius = 0.55
+		env.ssao_radius = 1.35
 		env.ssao_intensity = 0.85
 		env.ssao_power = 1.35
 		env.glow_enabled = true
@@ -287,7 +368,7 @@ func _style_world() -> void:
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.15
 	sun.light_angular_distance = 1.05 if _fancy else 0.35
-	sun.directional_shadow_max_distance = 42.0 if _fancy else 24.0
+	sun.directional_shadow_max_distance = 140.0 if _fancy else 70.0
 	sun.directional_shadow_fade_start = 0.82
 	if OS.has_feature("web"):
 		RenderingServer.directional_shadow_atlas_set_size(2048, true)
@@ -299,30 +380,68 @@ func _style_world() -> void:
 	fill.rotation_degrees = Vector3(-18, 148, 0)
 
 	var ground := $Ground as MeshInstance3D
-	ground.position.y = 1.48
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.5, 0.34, 0.2)
-	mat.roughness = 1.0
-	ground.material_override = mat
+	ground.visible = false
 
 	var cam := $Camera3D as Camera3D
-	cam.fov = 62.0
+	cam.fov = 48.0
+	cam.far = 420.0
 	cam.current = true
 	if _fancy:
 		var dof := CameraAttributesPractical.new()
 		dof.dof_blur_far_enabled = true
-		dof.dof_blur_far_distance = 16.0
-		dof.dof_blur_far_transition = 10.0
-		dof.dof_blur_amount = 0.07
+		dof.dof_blur_far_distance = 36.0
+		dof.dof_blur_far_transition = 28.0
+		dof.dof_blur_amount = 0.05
 		cam.attributes = dof
 
 
-func _chip_material() -> StandardMaterial3D:
-	if _chip == null:
-		_chip = StandardMaterial3D.new()
-		_chip.albedo_color = Color(0.7, 0.28, 0.14)
-		_chip.roughness = 0.88
-	return _chip
+func _chip_material(color: Color = Color(0.7, 0.28, 0.14)) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.86
+	return mat
+
+
+func _chip_color(kind: int) -> Color:
+	match kind:
+		WorldMap.Type.STONE:
+			return Color(0.52, 0.51, 0.48)
+		WorldMap.Type.STEEL:
+			return Color(0.68, 0.72, 0.76)
+		WorldMap.Type.BUSH:
+			return Color(0.22, 0.46, 0.16)
+		_:
+			return Color(0.7, 0.28, 0.14)
+
+
+func _cheap_chip(at: Vector3, color: Color) -> void:
+	var bit := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE * 0.22
+	bit.mesh = box
+	var mat := _chip_material(color)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bit.material_override = mat
+	bit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bit.position = at
+	$FX.add_child(bit)
+	var tween := create_tween()
+	var hop := Vector3(0.4, 1.1, 0.2)
+	tween.tween_property(bit, "position", at + hop, 0.45)
+	tween.parallel().tween_property(bit, "scale", Vector3(0.2, 0.2, 0.2), 0.45)
+	tween.tween_callback(func() -> void:
+		if is_instance_valid(bit):
+			bit.queue_free()
+	)
+
+
+func _spawn_targets() -> void:
+	var posts := ArenaLayout.dummy_posts()
+	for i in posts.size():
+		var tank := preload("res://scripts/tank/tank.gd").new()
+		tank.name = "Target%d" % i
+		add_child(tank)
+		tank.make_target(posts[i], i + 1)
 
 
 func _dust_material() -> StandardMaterial3D:
