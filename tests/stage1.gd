@@ -473,7 +473,8 @@ func _faces_out(mesh: ArrayMesh) -> bool:
 		var a := verts[indices[cursor]]
 		var b := verts[indices[cursor + 1]]
 		var c := verts[indices[cursor + 2]]
-		if (b - a).cross(c - a).dot(normals[indices[cursor]]) <= 0.00001:
+		# Clockwise from outside: the triangle normal points inward, the stored normal outward.
+		if (b - a).cross(c - a).dot(normals[indices[cursor]]) >= -0.00001:
 			return false
 		cursor += 3
 	return true

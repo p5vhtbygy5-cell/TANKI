@@ -147,7 +147,9 @@ static func _emit_quad(
 	var p0 := Vector3(volume_origin + c0) * tile_size
 	var p1 := Vector3(volume_origin + c1) * tile_size
 	var p2 := Vector3(volume_origin + c2) * tile_size
-	if (p1 - p0).cross(p2 - p0).dot(world_n) < 0.0:
+	# Godot front faces are clockwise when seen from outside. A positive
+	# cross points the opposite way, so that order is flipped.
+	if (p1 - p0).cross(p2 - p0).dot(world_n) > 0.0:
 		corners = [c0, c3, c2, c1]
 	var qmin := corners[0]
 	var qmax := corners[0]
