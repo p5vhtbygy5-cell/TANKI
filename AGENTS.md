@@ -41,6 +41,7 @@ Player-facing proper names invented for TANKI stay original. "Battle City" and "
 godot --headless --path . --import
 godot --headless --path . --script res://tests/smoke.gd
 godot --headless --path . --script res://tests/stage1.gd
+godot --headless --path . --script res://tests/bush_drive.gd
 mkdir -p build/windows build/web
 godot --headless --path . --export-release "Windows Desktop" build/windows/TANKI.exe
 godot --headless --path . --export-release "Web" build/web/index.html

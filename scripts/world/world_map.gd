@@ -199,7 +199,7 @@ func is_solid(tile: Vector3i) -> bool:
 
 func blocks_shot(tile: Vector3i) -> bool:
 	var kind := stored_type(tile)
-	return kind != Type.EMPTY and kind != Type.WATER
+	return kind != Type.EMPTY and kind != Type.WATER and kind != Type.BUSH
 
 
 func blocks_tank(tile: Vector3i) -> bool:
@@ -221,13 +221,11 @@ static func penetrates(kind: int, level: int) -> bool:
 		return level >= 2
 	if kind == Type.STEEL:
 		return level >= 3
-	if kind == Type.BUSH:
-		return true
 	return false
 
 
 static func hole_size(kind: int, level: int) -> int:
-	if kind == Type.BUSH or kind == Type.WATER:
+	if kind == Type.WATER:
 		return 3
 	return 3 * clampi(level, 1, 3)
 
@@ -443,8 +441,6 @@ func _in_hole(tile: Vector3i, kind: int, level: int) -> bool:
 	var there := stored_type(tile)
 	if there == Type.EMPTY or there == Type.FLOOR:
 		return false
-	if kind == Type.BUSH:
-		return there == Type.BUSH
 	if there == Type.BUSH:
 		return false
 	return penetrates(there, level)
