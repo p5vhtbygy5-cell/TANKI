@@ -18,7 +18,7 @@ const CHUNK_TILES := 24
 const RUBBLE_HEIGHT := 0.22
 const HOLE_DEPTH := 3
 
-enum Type { EMPTY = 0, BRICK = 1, STEEL = 2, FLOOR = 3, RUBBLE = 4, STONE = 5, BUSH = 6 }
+enum Type { EMPTY = 0, BRICK = 1, STEEL = 2, FLOOR = 3, RUBBLE = 4, STONE = 5, BUSH = 6, WATER = 7, ICE = 8, EAGLE = 9 }
 
 const DEBRIS_BUDGET := 72
 
@@ -90,6 +90,25 @@ func set_full_block(block: Vector3i, type: int) -> void:
 	_note_height(Vector3i(block.x * TILES_PER_BLOCK + 2, block.y * TILES_PER_BLOCK + 2, block.z * TILES_PER_BLOCK + 2))
 
 
+func set_shaped_block(block: Vector3i, type: int, shape: int) -> void:
+	var bits := BlockCatalog.mask(shape)
+	if bits == 0:
+		return
+	var slot := Slot.new()
+	slot.mask = bits
+	var top_y := block.y * TILES_PER_BLOCK
+	for z in TILES_PER_BLOCK:
+		for y in TILES_PER_BLOCK:
+			for x in TILES_PER_BLOCK:
+				var bit := x + y * TILES_PER_BLOCK + z * TILES_PER_BLOCK * TILES_PER_BLOCK
+				if (bits & (1 << bit)) == 0:
+					continue
+				slot.tiles[bit] = type
+				top_y = maxi(top_y, block.y * TILES_PER_BLOCK + y)
+	_blocks[block] = slot
+	_note_height(Vector3i(block.x * TILES_PER_BLOCK, top_y, block.z * TILES_PER_BLOCK))
+
+
 func set_tile(tile: Vector3i, type: int) -> void:
 	_write_tile(tile, type)
 
@@ -118,9 +137,17 @@ func is_solid(tile: Vector3i) -> bool:
 	return stored_type(tile) != Type.EMPTY
 
 
+func blocks_shot(tile: Vector3i) -> bool:
+	var kind := stored_type(tile)
+	return kind != Type.EMPTY and kind != Type.WATER
+
+
 func blocks_tank(tile: Vector3i) -> bool:
 	var kind := stored_type(tile)
-	return kind == Type.BRICK or kind == Type.STEEL or kind == Type.STONE or kind == Type.BUSH
+	return (
+		kind == Type.BRICK or kind == Type.STEEL or kind == Type.STONE
+		or kind == Type.BUSH or kind == Type.WATER or kind == Type.ICE or kind == Type.EAGLE
+	)
 
 
 func chunk_column_top(cx: int, cz: int) -> int:
@@ -128,7 +155,7 @@ func chunk_column_top(cx: int, cz: int) -> int:
 
 
 static func penetrates(kind: int, level: int) -> bool:
-	if kind == Type.BRICK or kind == Type.RUBBLE:
+	if kind == Type.BRICK or kind == Type.RUBBLE or kind == Type.ICE:
 		return true
 	if kind == Type.STONE:
 		return level >= 2
@@ -140,7 +167,7 @@ static func penetrates(kind: int, level: int) -> bool:
 
 
 static func hole_size(kind: int, level: int) -> int:
-	if kind == Type.BUSH:
+	if kind == Type.BUSH or kind == Type.WATER:
 		return 3
 	return 3 * clampi(level, 1, 3)
 

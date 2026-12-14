@@ -22,7 +22,7 @@ static func raycast(map: WorldMap, origin: Vector3, direction: Vector3, max_dist
 	side.z = _side_dist(origin.z, tile.z, scale, dir.z, step.z)
 	var normal := Vector3i.ZERO
 	var travelled := 0.0
-	if map.is_solid(tile):
+	if map.blocks_shot(tile):
 		return {"hit": true, "tile": tile, "normal": Vector3i.ZERO, "distance": 0.0}
 	for _i in 900:
 		if side.x <= side.y and side.x <= side.z:
@@ -46,7 +46,7 @@ static func raycast(map: WorldMap, origin: Vector3, direction: Vector3, max_dist
 			tile.z += step.z
 			side.z += delta.z
 			normal = Vector3i(0, 0, -step.z)
-		if map.is_solid(tile):
+		if map.blocks_shot(tile):
 			return {"hit": true, "tile": tile, "normal": normal, "distance": travelled}
 	return miss
 

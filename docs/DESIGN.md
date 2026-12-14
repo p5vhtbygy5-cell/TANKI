@@ -49,10 +49,28 @@ Typy i ich rola w grze (własne reguły w duchu oryginału, nie skopiowane mapy)
 | Cegła | Pęka od trafienia na kafelki, które stają się gruzem. |
 | Stal | Zwykły pocisk jej nie niszczy. |
 | Woda | Czołg nie wjeżdża. Pocisk przelatuje. |
-| Krzak | Zasłona. Czołg i pocisk przechodzą. |
-| Lód | Czołg się ślizga. |
+| Krzak | Zasłona. W etapie 1 czołg go nie przejeżdża, pocisk go kasuje w polu 3×3 m. |
+| Lód | Wygląd lodu. Ślizg jest później. Na razie pęka jak cegła i zatrzymuje czołg. |
+| Orzeł | Nie pęka. Czołg go nie przejeżdża. |
 
-Bloki powstają w MagicaVoxel (`.vox`) i są importowane. Źródła trafią do `assets/voxels/` w etapie 2. Etap 1 nie ma jeszcze katalogu kształtów: każdy blok w arenie jest pełną kostką 3×3×3. Maska 27 bitów na slot jest już w danych, więc etap 2 dokłada inne kształty (płyty, połówki, narożniki, kolumny, blanki, belki na więcej niż jednej komórce) bez wymiany siatki. Dekoracje z listy wyżej też są na etap 2.
+Każdy z 27 kafelków bloku jest osobną kostką: własne ściany, mała szczelina i faza, vertex AO. Siatka nie skleja ścian sąsiednich kafelków, więc kostka zostaje kostką. Pliki `.vox` nie są jeszcze potrzebne: kształty to maski 27 bitów w `BlockCatalog`.
+
+## Katalog kształtów (etap 2)
+
+Połówka to dwie z trzech warstw kafelków. Trójki nie da się przeciąć równo na pół.
+
+| Kształt | Kafelki |
+| --- | --- |
+| Pełny | wszystkie 27 |
+| Połówka góra / dół | warstwy y 1–2 albo y 0–1 |
+| Połówka lewo / prawo | kolumny x 0–1 albo x 1–2 |
+| Narożnik | x 0–1 i z 0–1, cała wysokość |
+| Słup | środkowa kolumna, 3 kafelki |
+| Schody | stopień wzdłuż x: wysokość nie większa niż x |
+| Wyszczerbiony | pełny bez trzech kafelków |
+| Pęknięty | bez co drugiego kafelka górnej warstwy |
+
+Te same kształty stoją z cegły, kamienia, stali i krzaka. Woda, lód i orzeł używają tej samej siatki. Ściany areny mieszają kształty. Pas, w który celuje czołg na starcie, zostaje pełną cegłą, żeby strzał z etapu 1 nadal trafiał w mur.
 
 Podłoga areny to osobny typ, nie element katalogu. Stoi w warstwie bloków `y = 0`, nie pęka i nie jest wodą, krzakiem ani lodem.
 
@@ -63,7 +81,7 @@ Trafiony blok rozpada się na kafelki. Kafelki lecą i **zostają na zawsze** ja
 Zrobione w etapie 1 (lot i zatrzymanie). Zgodność klientów zostaje na etap 4:
 
 - Dane mapy są pocięte na chunki. Każdy blok ma maskę kafelek, które jeszcze stoją.
-- Statyczne chunki są greedy-meshed i mają vertex AO.
+- Statyczne chunki mają vertex AO. Ściana kafelka jest jednym quadem. Sąsiednie kafelki nie są sklejane.
 - Latający kafelek to tymczasowe ciało fizyczne. Jest na to budżet, żeby seria trafień nie tworzyła nieskończenie wielu ciał.
 - Po locie kafelek zamraża się z powrotem w danych chunka.
 - W grze sieciowej serwer wysyła zdarzenie trafienia. Miejsce spoczynku gruzu wynika z deterministycznych reguł na liczbach całkowitych, więc każdy klient dostaje ten sam układ bez synchronizowania swobodnej fizyki.

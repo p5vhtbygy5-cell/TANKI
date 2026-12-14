@@ -41,6 +41,12 @@ void fragment() {
 		color *= mix(0.7, 1.25, hash13(cell + vec3(8.0, 3.0, 5.0)));
 	} else if (style == 4) {
 		color *= mix(0.92, 1.05, vary);
+	} else if (style == 6) {
+		color = mix(vec3(0.12, 0.32, 0.55), vec3(0.35, 0.62, 0.78), vary);
+	} else if (style == 7) {
+		color = mix(vec3(0.7, 0.84, 0.92), vec3(0.9, 0.96, 1.0), vary);
+	} else if (style == 8) {
+		color = mix(vec3(0.55, 0.32, 0.08), vec3(0.9, 0.7, 0.22), vary);
 	}
 
 	vec3 edge = min(fract(sample_pos / tile_size), 1.0 - fract(sample_pos / tile_size));

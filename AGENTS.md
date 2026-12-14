@@ -6,7 +6,7 @@ Read `docs/PLAN.md` and `docs/DESIGN.md` before changing the project. The plan i
 
 ## Stage discipline
 
-Work happens in approved stages only. Stage 0 and stage 1 (the playable test arena) are on `main`. Do not start stage 2 or later until the owner explicitly approves that stage. Do not restore the stage-0 placeholder label.
+Work happens in approved stages only. Stage 0, stage 1 (the playable test arena) and stage 2 (the block catalog) are on `main`. Do not start stage 3 or later until the owner explicitly approves that stage. Do not restore the stage-0 placeholder label.
 
 Stage 0 and stage 1 were committed on `main` so GitHub Pages and the rolling Windows prerelease update in the same delivery. Do not open the next stage on your own.
 

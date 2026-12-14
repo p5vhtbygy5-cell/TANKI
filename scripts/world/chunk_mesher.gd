@@ -90,24 +90,9 @@ static func _mesh_direction(
 				var start := u * v_size + v
 				if mask[start] == 0 or used[start] != 0:
 					continue
-				var width := 1
-				while v + width < v_size and mask[u * v_size + v + width] != 0 and used[u * v_size + v + width] == 0:
-					width += 1
-				var height := 1
-				while u + height < u_size:
-					var row_ok := true
-					for k in width:
-						var idx := (u + height) * v_size + v + k
-						if mask[idx] == 0 or used[idx] != 0:
-							row_ok = false
-							break
-					if not row_ok:
-						break
-					height += 1
-				for uu in height:
-					for vv in width:
-						used[(u + uu) * v_size + v + vv] = 1
-				_emit_quad(volume, dims, volume_origin, axis, slice, u_axis, v_axis, u, v, height, width, normal, tile_size, type_id, verts, normals, colors, indices)
+				used[start] = 1
+				# One quad per tile face. Neighboring tiles stay separate cubes.
+				_emit_quad(volume, dims, volume_origin, axis, slice, u_axis, v_axis, u, v, 1, 1, normal, tile_size, type_id, verts, normals, colors, indices)
 
 
 static func _emit_quad(
@@ -157,7 +142,7 @@ static func _emit_quad(
 	for i in 4:
 		var ao := _vertex_ao(volume, dims, corners[i], normal, qmin, qmax)
 		var grid: Vector3i = volume_origin + corners[i]
-		var pos := Vector3(grid) * tile_size
+		var pos := _inset_pos(grid, world_n, tile_size)
 		if squat and normal.y > 0:
 			pos.y -= drop
 		elif squat and normal.y == 0 and grid.y == top_y and qmax.y != qmin.y:
@@ -167,6 +152,20 @@ static func _emit_quad(
 		var shade: float = (0.45 + 0.55 * (ao / 3.0)) * variation
 		colors.append(Color(shade, shade, shade))
 	indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+
+static func _inset_pos(grid: Vector3i, normal: Vector3, tile_size: float) -> Vector3:
+	var g := Vector3(grid)
+	var solid := g - normal * 0.5
+	var tile := Vector3(floorf(solid.x), floorf(solid.y), floorf(solid.z))
+	var out := g - normal * 0.05
+	if absf(normal.x) < 0.5:
+		out.x = tile.x + (0.07 if g.x <= tile.x + 0.01 else 0.93)
+	if absf(normal.y) < 0.5:
+		out.y = tile.y + (0.07 if g.y <= tile.y + 0.01 else 0.93)
+	if absf(normal.z) < 0.5:
+		out.z = tile.z + (0.07 if g.z <= tile.z + 0.01 else 0.93)
+	return out * tile_size
 
 
 static func _vertex_ao(

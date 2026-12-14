@@ -11,6 +11,9 @@ const _TYPES: Array[int] = [
 	WorldMap.Type.STEEL,
 	WorldMap.Type.BUSH,
 	WorldMap.Type.RUBBLE,
+	WorldMap.Type.WATER,
+	WorldMap.Type.ICE,
+	WorldMap.Type.EAGLE,
 ]
 
 var map: WorldMap
@@ -124,9 +127,12 @@ func _material(type_id: int) -> ShaderMaterial:
 	if type_id == WorldMap.Type.STEEL:
 		mat.set_shader_parameter("metallic", 0.42)
 		mat.set_shader_parameter("roughness", 0.38)
-	elif type_id == WorldMap.Type.BUSH:
+	elif type_id == WorldMap.Type.BUSH or type_id == WorldMap.Type.WATER:
 		mat.set_shader_parameter("metallic", 0.0)
-		mat.set_shader_parameter("roughness", 0.78)
+		mat.set_shader_parameter("roughness", 0.55 if type_id == WorldMap.Type.WATER else 0.78)
+	elif type_id == WorldMap.Type.ICE:
+		mat.set_shader_parameter("metallic", 0.15)
+		mat.set_shader_parameter("roughness", 0.28)
 	else:
 		mat.set_shader_parameter("metallic", 0.0)
 		mat.set_shader_parameter("roughness", 0.9)
@@ -146,6 +152,12 @@ func _style(type_id: int) -> int:
 			return 4
 		WorldMap.Type.RUBBLE:
 			return 5
+		WorldMap.Type.WATER:
+			return 6
+		WorldMap.Type.ICE:
+			return 7
+		WorldMap.Type.EAGLE:
+			return 8
 		_:
 			return 0
 
@@ -162,6 +174,12 @@ func _albedo(type_id: int) -> Color:
 			return Color(0.2, 0.46, 0.14)
 		WorldMap.Type.RUBBLE:
 			return Color(0.45, 0.26, 0.14)
+		WorldMap.Type.WATER:
+			return Color(0.18, 0.42, 0.62)
+		WorldMap.Type.ICE:
+			return Color(0.72, 0.86, 0.92)
+		WorldMap.Type.EAGLE:
+			return Color(0.82, 0.62, 0.18)
 		_:
 			return Color(0.56, 0.4, 0.22)
 

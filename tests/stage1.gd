@@ -10,6 +10,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var failures: PackedStringArray = []
 	_check_mask(failures)
+	_check_catalog(failures)
 	_check_shot(failures)
 	_check_penetration(failures)
 	_check_layout(failures)
@@ -181,6 +182,25 @@ func _check_mask(failures: PackedStringArray) -> void:
 		failures.append("cleared tile is still stored")
 
 
+func _check_catalog(failures: PackedStringArray) -> void:
+	if BlockCatalog.mask(BlockCatalog.Shape.FULL) != WorldMap.FULL_MASK:
+		failures.append("full shape is not 27 tiles")
+	if _bit_count(BlockCatalog.mask(BlockCatalog.Shape.PILLAR)) != 3:
+		failures.append("pillar is not a 3-tile column")
+	if BlockCatalog.mask(BlockCatalog.Shape.STAIRS) == WorldMap.FULL_MASK:
+		failures.append("stairs filled the whole block")
+	if BlockCatalog.mask(BlockCatalog.Shape.CORNER) == WorldMap.FULL_MASK:
+		failures.append("corner filled the whole block")
+	if BlockCatalog.mask(BlockCatalog.Shape.DAMAGED) == WorldMap.FULL_MASK:
+		failures.append("damaged shape is still a full block")
+	var map := WorldMap.new()
+	map.set_shaped_block(Vector3i(2, 1, 2), WorldMap.Type.BRICK, BlockCatalog.Shape.PILLAR)
+	if map.stored_type(Vector3i(7, 4, 7)) != WorldMap.Type.BRICK:
+		failures.append("pillar missed its center tile")
+	if map.stored_type(Vector3i(6, 4, 7)) != WorldMap.Type.EMPTY:
+		failures.append("pillar filled a side tile")
+
+
 func _check_shot(failures: PackedStringArray) -> void:
 	var first := _target_map()
 	var second := _target_map()
@@ -300,7 +320,7 @@ func _check_layout(failures: PackedStringArray) -> void:
 			for y in [3, 4, 5]:
 				if map.blocks_tank(Vector3i(x, y, z)):
 					failures.append("spawn lane is blocked at %s" % Vector3i(x, y, z))
-	var saw := {"brick": false, "stone": false, "steel": false, "bush": false}
+	var saw := {"brick": false, "stone": false, "steel": false, "bush": false, "water": false, "ice": false, "eagle": false}
 	var tall := 0
 	for x in WorldMap.ARENA_BLOCKS:
 		for z in WorldMap.ARENA_BLOCKS:
@@ -315,9 +335,15 @@ func _check_layout(failures: PackedStringArray) -> void:
 					saw["steel"] = true
 				elif kind == WorldMap.Type.BUSH:
 					saw["bush"] = true
+				elif kind == WorldMap.Type.WATER:
+					saw["water"] = true
+				elif kind == WorldMap.Type.ICE:
+					saw["ice"] = true
+				elif kind == WorldMap.Type.EAGLE:
+					saw["eagle"] = true
 				if kind != WorldMap.Type.EMPTY and kind != WorldMap.Type.FLOOR and level >= 8:
 					tall += 1
-	for name in ["brick", "stone", "steel", "bush"]:
+	for name in ["brick", "stone", "steel", "bush", "water", "ice", "eagle"]:
 		if not bool(saw[name]):
 			failures.append("arena is missing %s" % name)
 	if tall < 1:
@@ -356,6 +382,12 @@ func _check_hitscan(failures: PackedStringArray) -> void:
 	var hit := Hitscan.raycast(map, origin, Vector3(0, 0, -1), 8.0)
 	if not bool(hit["hit"]) or hit["tile"] != Vector3i(7, 4, 8):
 		failures.append("ray did not strike tile (7,4,8), got %s" % hit["tile"])
+	var water := WorldMap.new()
+	water.set_full_block(Vector3i(2, 1, 2), WorldMap.Type.WATER)
+	water.set_full_block(Vector3i(2, 1, 1), WorldMap.Type.EAGLE)
+	var through := Hitscan.raycast(water, origin, Vector3(0, 0, -1), 8.0)
+	if not bool(through["hit"]) or through["tile"] != Vector3i(7, 4, 5):
+		failures.append("shell did not fly through water onto the eagle, got %s" % through["tile"])
 
 
 func _check_mesh(failures: PackedStringArray) -> void:
@@ -370,8 +402,15 @@ func _check_mesh(failures: PackedStringArray) -> void:
 		Vector3i(0, 4, 0): WorldMap.Type.BRICK,
 	}
 	var pair := _mesh(stacked)
-	if _index_count(pair) != 36:
-		failures.append("stacked tiles meshed %d indices, expected 36 after greedy cull" % _index_count(pair))
+	if _index_count(pair) != 60:
+		failures.append("stacked tiles meshed %d indices, expected 60 separate cubes" % _index_count(pair))
+	var inset := false
+	var tile_verts: PackedVector3Array = one.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for vert in tile_verts:
+		if vert.x > 0.02 and vert.x < WorldMap.TILE_SIZE * 0.2:
+			inset = true
+	if not inset:
+		failures.append("tile cube has no gap inset")
 	if not _faces_out(pair):
 		failures.append("stacked tiles have an inward face")
 	var gapped := {
@@ -428,6 +467,15 @@ func _same(a: Array, b: Array) -> bool:
 		if a[i] != b[i]:
 			return false
 	return true
+
+
+func _bit_count(bits: int) -> int:
+	var count := 0
+	var rest := bits
+	while rest != 0:
+		count += rest & 1
+		rest >>= 1
+	return count
 
 
 func _count_box(map: WorldMap, lo: Vector3i, hi: Vector3i) -> int:
