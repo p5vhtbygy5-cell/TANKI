@@ -45,7 +45,7 @@ static func _filled(shape: int, x: int, y: int, z: int) -> bool:
 		Shape.STAIRS:
 			return y <= x
 		Shape.DAMAGED:
-			return not (x == 2 and y == 2 and z == 2) and not (x == 0 and y == 2 and z == 0) and not (x == 1 and y == 1 and z == 2)
+			return not (y == 2 and ((x == 2 and z == 2) or (x == 0 and z == 0) or (x == 2 and z == 0)))
 		Shape.CRACKED:
 			return not (y == 2 and posmod(x + z, 2) == 0)
 		_:

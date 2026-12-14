@@ -78,11 +78,16 @@ static func _mesh_direction(
 		for u in u_size:
 			for v in v_size:
 				var cell := _compose(axis, slice + 1, u_axis, u + 1, v_axis, v + 1)
-				if _at(volume, dims, cell) != type_id:
+				var raw := _at(volume, dims, cell)
+				var kind := _kind_of(raw)
+				if kind != type_id:
 					continue
-				if _at(volume, dims, cell + normal) != WorldMap.Type.EMPTY:
-					continue
-				mask[u * v_size + v] = 1
+				var rubble := _is_rubble_raw(raw)
+				if type_id == WorldMap.Type.FLOOR and not rubble:
+					var beside := _at(volume, dims, cell + normal)
+					if beside != WorldMap.Type.EMPTY and not _is_rubble_raw(beside):
+						continue
+				mask[u * v_size + v] = 2 if rubble else 1
 		var used := PackedByteArray()
 		used.resize(u_size * v_size)
 		for u in u_size:
@@ -90,9 +95,25 @@ static func _mesh_direction(
 				var start := u * v_size + v
 				if mask[start] == 0 or used[start] != 0:
 					continue
-				used[start] = 1
-				# One quad per tile face. Neighboring tiles stay separate cubes.
-				_emit_quad(volume, dims, volume_origin, axis, slice, u_axis, v_axis, u, v, 1, 1, normal, tile_size, type_id, verts, normals, colors, indices)
+				var width := 1
+				var height := 1
+				if type_id == WorldMap.Type.FLOOR:
+					while v + width < v_size and mask[u * v_size + v + width] == 1 and used[u * v_size + v + width] == 0:
+						width += 1
+					while u + height < u_size:
+						var row_ok := true
+						for k in width:
+							var idx := (u + height) * v_size + v + k
+							if mask[idx] != 1 or used[idx] != 0:
+								row_ok = false
+								break
+						if not row_ok:
+							break
+						height += 1
+				for uu in height:
+					for vv in width:
+						used[(u + uu) * v_size + v + vv] = 1
+				_emit_quad(volume, dims, volume_origin, axis, slice, u_axis, v_axis, u, v, height, width, normal, tile_size, type_id, mask[start] == 2, verts, normals, colors, indices)
 
 
 static func _emit_quad(
@@ -110,6 +131,7 @@ static func _emit_quad(
 	normal: Vector3i,
 	tile_size: float,
 	type_id: int,
+	rubble_quad: bool,
 	verts: PackedVector3Array,
 	normals: PackedVector3Array,
 	colors: PackedColorArray,
@@ -136,22 +158,46 @@ static func _emit_quad(
 	var cell := _compose(axis, slice, u_axis, u, v_axis, v)
 	var world_cell := (volume_origin + Vector3i.ONE) + cell
 	var variation := 0.9 + 0.1 * float(WorldMap.hash4(world_cell.x, world_cell.y, world_cell.z, _salt(normal)) % 8) / 8.0
-	var squat := type_id == WorldMap.Type.RUBBLE
-	var drop := tile_size * (1.0 - WorldMap.RUBBLE_HEIGHT)
-	var top_y := (volume_origin + qmax).y
 	for i in 4:
 		var ao := _vertex_ao(volume, dims, corners[i], normal, qmin, qmax)
 		var grid: Vector3i = volume_origin + corners[i]
-		var pos := _inset_pos(grid, world_n, tile_size)
-		if squat and normal.y > 0:
-			pos.y -= drop
-		elif squat and normal.y == 0 and grid.y == top_y and qmax.y != qmin.y:
-			pos.y -= drop
+		var pos := Vector3(grid) * tile_size
+		if rubble_quad:
+			pos = _rubble_pos(grid, world_n, tile_size)
+		elif type_id != WorldMap.Type.FLOOR:
+			pos = _inset_pos(grid, world_n, tile_size)
 		verts.append(pos)
 		normals.append(world_n)
 		var shade: float = (0.45 + 0.55 * (ao / 3.0)) * variation
 		colors.append(Color(shade, shade, shade))
 	indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+
+static func _kind_of(raw: int) -> int:
+	if raw >= WorldMap.RUBBLE_MARK:
+		return raw - WorldMap.RUBBLE_MARK
+	return raw
+
+
+static func _is_rubble_raw(raw: int) -> bool:
+	return raw >= WorldMap.RUBBLE_MARK
+
+
+static func _rubble_pos(grid: Vector3i, normal: Vector3, tile_size: float) -> Vector3:
+	var g := Vector3(grid)
+	var solid := g - normal * 0.5
+	var tile := Vector3(floorf(solid.x), floorf(solid.y), floorf(solid.z))
+	var h := WorldMap.hash4(int(tile.x), int(tile.y), int(tile.z), 19)
+	var span := 0.46 + 0.36 * float(h % 5) / 4.0
+	var ox := float(WorldMap.idiv(h, 5) % 7) / 7.0 * (1.0 - span)
+	var oz := float(WorldMap.idiv(h, 35) % 7) / 7.0 * (1.0 - span)
+	var local := g - tile
+	var out := Vector3(
+		tile.x + ox + local.x * span,
+		tile.y + 0.02 + local.y * WorldMap.RUBBLE_HEIGHT,
+		tile.z + oz + local.z * span,
+	)
+	return out * tile_size
 
 
 static func _inset_pos(grid: Vector3i, normal: Vector3, tile_size: float) -> Vector3:

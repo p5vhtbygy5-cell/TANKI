@@ -53,7 +53,7 @@ Typy i ich rola w grze (własne reguły w duchu oryginału, nie skopiowane mapy)
 | Lód | Wygląd lodu. Ślizg jest później. Na razie pęka jak cegła i zatrzymuje czołg. |
 | Orzeł | Nie pęka. Czołg go nie przejeżdża. |
 
-Każdy z 27 kafelków bloku jest osobną kostką: własne ściany, mała szczelina i faza, vertex AO. Siatka nie skleja ścian sąsiednich kafelków, więc kostka zostaje kostką. Pliki `.vox` nie są jeszcze potrzebne: kształty to maski 27 bitów w `BlockCatalog`.
+Każdy kafelek jest zamkniętą kostką: sześć ścian, szczelina około 7 cm, vertex AO. Ściana między dwoma kafelkami zostaje, bo szczelina ją odsłania. Podłoga jest osobno: gładka, ciemna, ze słabą siatką. Jeden chunk to jedna siatka i jeden collider (24 m). Przebudowuje się tylko chunk trafienia. Tekstury cegły, kamienia, stali, krzaka, wody i lodu leżą w `assets/textures/` (512 px, jedno powtórzenie na 3 m).
 
 ## Katalog kształtów (etap 2)
 
@@ -144,7 +144,7 @@ Dziura jest na licu ściany i ma około 3 m głębokości.
 
 Materiał, którego poziom nie bierze, daje iskrę i rykoszet. Podłoga nigdy nie pęka. Krzak przy każdym poziomie traci tylko pole 3×3 m.
 
-Zniszczony materiał zostaje pusty na stałe. Gruz nie wraca w wybitą dziurę i nie układa się w pełne kafelki muru. Ląduje na ziemi przed ścianą, jako niska sterta (ułamek metra). Czołg przejeżdża takie sterty i gruz po rozbitym czołgu; pełny kafelek cegły, kamienia, stali albo krzaka nadal go zatrzymuje.
+Zniszczony materiał nie odrasta. Na dnie wybitej objętości zostaje jedna warstwa gruzu: nieregularne kostki około 0,22 m, w kolorze i teksturze zbitego materiału. Czołg przejeżdża taki gruz. Kształt, który stracił podparcie, spada na to dno i też staje się gruzem. Pełny kafelek cegły, kamienia, stali albo krzaka nadal zatrzymuje czołg. Generator nie stawia kafelka bez podłogi albo kafelka pod nim. Niższe kondygnacje muru są pełne, katalog kształtów widać na koronie.
 
 ## Etap 1 — jak się gra
 
@@ -163,7 +163,7 @@ Na desktopie zostaje emulacja dotyku myszą, więc drążki da się sprawdzić b
 
 Naraz leci jeden pocisk. Limit i krótki cooldown są stałymi, da się je zmienić w jednym miejscu. Pocisk leci prosto, razem z pochyleniem lufy. Linia celowania powtarza ten tor.
 
-Zniszczone kafelki lecą krótko jako ciała Jolt, z obrotem. Jest budżet aktywnych ciał; reszta to tanie odłamki bez fizyki. Fizyka jest tylko lotem. Miejsce, w którym kafelek zostaje, liczą reguły na liczbach całkowitych, te same przy tym samym trafieniu. Gruz kładzie się na otwartej ziemi przed ścianą, nigdy w wybitej objętości i nigdy wyżej niż jedna niska warstwa. Po locie kafelek wraca do danych chunka jako gruz. Gruz nie znika. Drugi strzał widzi te pola już w danych, nawet zanim kostka wizualnie osiądzie, więc dwa wybuchy nie kładą dwóch kafelek w jednym polu.
+Zniszczone kafelki lecą krótko jako ciała Jolt, z obrotem. Jest budżet aktywnych ciał; reszta to tanie odłamki bez fizyki. Fizyka jest tylko lotem. Miejsce, w którym kafelek zostaje, liczą reguły na liczbach całkowitych, te same przy tym samym trafieniu. Gruz kładzie się na dnie wybitej objętości, jedna niska kostka na kolumnę, nigdy jako pełny kafelek muru. Po locie kafelek wraca do danych chunka jako gruz. Gruz nie znika. Drugi strzał widzi te pola już w danych, nawet zanim kostka wizualnie osiądzie, więc dwa wybuchy nie kładą dwóch kafelek w jednym polu.
 
 Przy strzale i przy trafieniu: błysk z lufy, pył, lekkie trzęsienie kamery. Dźwięku jeszcze nie ma. Jest zaczep `Sound.play`, żeby etap 5 podłączył własne sample bez ruszania miejsc wywołania.
 

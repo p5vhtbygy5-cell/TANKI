@@ -90,7 +90,7 @@ func _rebuild(index: Vector3i) -> void:
 		for y in dims.y:
 			for x in dims.x:
 				var world: Vector3i = origin + Vector3i(x - 1, y - 1, z - 1)
-				volume[ChunkMesher.volume_index(dims, x, y, z)] = map.tile_type(world)
+				volume[ChunkMesher.volume_index(dims, x, y, z)] = map.mesh_sample(world)
 	var mesh := ArrayMesh.new()
 	for type_id in _TYPES:
 		var part := ChunkMesher.build_from_volume(volume, dims, origin, size, type_id, WorldMap.TILE_SIZE)
@@ -123,7 +123,12 @@ func _material(type_id: int) -> ShaderMaterial:
 	mat.set_shader_parameter("albedo", _albedo(type_id))
 	mat.set_shader_parameter("tile_size", WorldMap.TILE_SIZE)
 	mat.set_shader_parameter("style", _style(type_id))
-	mat.set_shader_parameter("mortar", 0.045 if type_id == WorldMap.Type.BUSH else 0.09)
+	mat.set_shader_parameter("mortar", 0.0 if type_id == WorldMap.Type.FLOOR else 0.04)
+	var texture := _texture(type_id)
+	if texture != null:
+		mat.set_shader_parameter("albedo_tex", texture)
+		mat.set_shader_parameter("tex_weight", 1.0)
+		mat.set_shader_parameter("tex_world", 3.0)
 	if type_id == WorldMap.Type.STEEL:
 		mat.set_shader_parameter("metallic", 0.42)
 		mat.set_shader_parameter("roughness", 0.38)
@@ -180,8 +185,30 @@ func _albedo(type_id: int) -> Color:
 			return Color(0.72, 0.86, 0.92)
 		WorldMap.Type.EAGLE:
 			return Color(0.82, 0.62, 0.18)
+		WorldMap.Type.FLOOR:
+			return Color(0.16, 0.15, 0.14)
 		_:
 			return Color(0.56, 0.4, 0.22)
+
+
+func _texture(type_id: int) -> Texture2D:
+	var file := ""
+	match type_id:
+		WorldMap.Type.BRICK, WorldMap.Type.RUBBLE:
+			file = "brick.png"
+		WorldMap.Type.STONE:
+			file = "stone.png"
+		WorldMap.Type.STEEL:
+			file = "steel.png"
+		WorldMap.Type.BUSH:
+			file = "bush.png"
+		WorldMap.Type.WATER:
+			file = "water.png"
+		WorldMap.Type.ICE:
+			file = "ice.png"
+		_:
+			return null
+	return load("res://assets/textures/" + file) as Texture2D
 
 
 func _free_chunk(index: Vector3i) -> void:

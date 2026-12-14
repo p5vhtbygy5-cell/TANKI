@@ -49,7 +49,7 @@ static func _rampart(map: WorldMap, x0: int, x1: int, z0: int, z1: int, face_spa
 			z_end = z_start + 2
 		for z in range(z_start, z_end):
 			for level in height:
-				map.set_shaped_block(Vector3i(x, 1 + level, z), type, _shape_for(x, z, level, height))
+				map.set_resting_block(Vector3i(x, 1 + level, z), type, _shape_for(x, z, level, height))
 
 
 static func _spine(map: WorldMap, x0: int, x1: int, z0: int, z1: int) -> void:
@@ -60,7 +60,7 @@ static func _spine(map: WorldMap, x0: int, x1: int, z0: int, z1: int) -> void:
 		var type := WorldMap.Type.STONE if posmod(z, 9) < 3 else WorldMap.Type.BRICK
 		for x in range(x0, x1):
 			for level in height:
-				map.set_shaped_block(Vector3i(x, 1 + level, z), type, _shape_for(x, z, level, height))
+				map.set_resting_block(Vector3i(x, 1 + level, z), type, _shape_for(x, z, level, height))
 
 
 static func _bush(map: WorldMap, origin: Vector3i, size: Vector3i) -> void:
@@ -71,39 +71,31 @@ static func _bush(map: WorldMap, origin: Vector3i, size: Vector3i) -> void:
 
 
 static func _scenery(map: WorldMap) -> void:
-	map.set_shaped_block(Vector3i(18, 1, 28), WorldMap.Type.WATER, BlockCatalog.Shape.FULL)
-	map.set_shaped_block(Vector3i(19, 1, 28), WorldMap.Type.WATER, BlockCatalog.Shape.FULL)
-	map.set_shaped_block(Vector3i(18, 1, 29), WorldMap.Type.ICE, BlockCatalog.Shape.FULL)
-	map.set_shaped_block(Vector3i(22, 1, 32), WorldMap.Type.EAGLE, BlockCatalog.Shape.FULL)
-	map.set_shaped_block(Vector3i(22, 2, 32), WorldMap.Type.EAGLE, BlockCatalog.Shape.PILLAR)
+	map.set_resting_block(Vector3i(18, 1, 28), WorldMap.Type.WATER, BlockCatalog.Shape.FULL)
+	map.set_resting_block(Vector3i(19, 1, 28), WorldMap.Type.WATER, BlockCatalog.Shape.FULL)
+	map.set_resting_block(Vector3i(18, 1, 29), WorldMap.Type.ICE, BlockCatalog.Shape.FULL)
+	map.set_resting_block(Vector3i(22, 1, 32), WorldMap.Type.EAGLE, BlockCatalog.Shape.FULL)
+	map.set_resting_block(Vector3i(22, 2, 32), WorldMap.Type.EAGLE, BlockCatalog.Shape.PILLAR)
 
 
 static func _shape_for(x: int, z: int, level: int, height: int) -> int:
-	if x >= 40 and x <= 45 and level < height - 1:
+	# Lower courses stay full so the next course has something to sit on.
+	# The skyline uses the catalog. Every tile still has to pass the support check.
+	if level < height - 1:
 		return BlockCatalog.Shape.FULL
-	if level == height - 1:
-		match posmod(x * 3 + z, 5):
-			0:
-				return BlockCatalog.Shape.STAIRS
-			1:
-				return BlockCatalog.Shape.HALF_TOP
-			2:
-				return BlockCatalog.Shape.PILLAR
-			3:
-				return BlockCatalog.Shape.CORNER
-			_:
-				return BlockCatalog.Shape.FULL
-	match posmod(x + z * 2 + level, 9):
+	match posmod(x * 3 + z, 6):
 		0:
-			return BlockCatalog.Shape.DAMAGED
+			return BlockCatalog.Shape.STAIRS
 		1:
-			return BlockCatalog.Shape.CRACKED
+			return BlockCatalog.Shape.HALF_BOTTOM
 		2:
-			return BlockCatalog.Shape.HALF_LEFT
+			return BlockCatalog.Shape.PILLAR
 		3:
-			return BlockCatalog.Shape.HALF_RIGHT
+			return BlockCatalog.Shape.CORNER
+		4:
+			return BlockCatalog.Shape.DAMAGED
 		_:
-			return BlockCatalog.Shape.FULL
+			return BlockCatalog.Shape.CRACKED
 
 
 static func _gap(x: int) -> bool:

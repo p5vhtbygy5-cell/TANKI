@@ -151,7 +151,10 @@ func _on_projectile_finished(hit: Dictionary, at: Vector3) -> void:
 	for cell in cleared:
 		map.clear_tile(cell)
 		touched.append(cell)
-	_spill_rubble(cleared, plan["rubble"], tile, hit["normal"], _chip_color(kind))
+	var rests: Array = plan["rubble"]
+	for cell in rests:
+		touched.append(cell)
+	_spill_rubble(cleared, rests, tile, hit["normal"], _chip_color(kind), plan.get("rubble_mat", {}))
 	($Chunks as ChunkWorld).rebuild_tiles(touched)
 	Sound.play("impact_brick")
 	_puff(at, 14)
@@ -176,7 +179,7 @@ func _shatter_tank(tank: Node, normal: Vector3i) -> void:
 			clampi(floori(at.y / WorldMap.TILE_SIZE), 0, WorldMap.HEIGHT_MAX),
 			floori(at.z / WorldMap.TILE_SIZE),
 		))
-	_spill_rubble(sources, rests, origin, normal, Color(0.85, 0.62, 0.16))
+	_spill_rubble(sources, rests, origin, normal, Color(0.85, 0.62, 0.16), {}, WorldMap.Type.EAGLE)
 	($Chunks as ChunkWorld).rebuild_tiles(rests)
 	tank.queue_free()
 	_puff(tank.global_position + Vector3.UP, 18)
@@ -184,7 +187,7 @@ func _shatter_tank(tank: Node, normal: Vector3i) -> void:
 	Sound.play("impact_brick")
 
 
-func _spill_rubble(sources: Array, rests: Array, hit: Vector3i, normal: Vector3i, color: Color) -> void:
+func _spill_rubble(sources: Array, rests: Array, hit: Vector3i, normal: Vector3i, color: Color, mats: Dictionary = {}, fallback: int = WorldMap.Type.BRICK) -> void:
 	var room := WorldMap.DEBRIS_BUDGET - $Debris.get_child_count()
 	var limit := mini(sources.size(), rests.size())
 	for i in limit:
@@ -192,18 +195,19 @@ func _spill_rubble(sources: Array, rests: Array, hit: Vector3i, normal: Vector3i
 		var source: Vector3i = sources[i]
 		if rest.y < 0:
 			continue
+		var material := int(mats.get(rest, fallback))
 		if room > 0 and i < 48:
-			map.conceal_rubble(rest)
+			map.conceal_rubble(rest, material)
 			_launch_debris(source, rest, hit, normal, color)
 			room -= 1
 		else:
-			map.write_rubble(rest)
+			map.write_rubble(rest, material)
 			if i % 4 == 0:
 				_cheap_chip(WorldMap.tile_center(source), color)
 	for i in range(limit, rests.size()):
 		var rest: Vector3i = rests[i]
 		if rest.y >= 0:
-			map.write_rubble(rest)
+			map.write_rubble(rest, int(mats.get(rest, fallback)))
 
 
 func _launch_debris(source: Vector3i, rest: Vector3i, hit: Vector3i, normal: Vector3i = Vector3i.ZERO, color: Color = Color(0.7, 0.28, 0.14)) -> void:

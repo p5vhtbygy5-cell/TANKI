@@ -229,21 +229,23 @@ func _check_shot(failures: PackedStringArray) -> void:
 		failures.append("blast cleared a steel tile")
 	first.apply_plan(plan_a)
 	second.apply_plan(plan_b)
+	var rubble: Array = plan_a["rubble"]
 	for cell in cleared:
-		if first.stored_type(cell) != WorldMap.Type.EMPTY or second.stored_type(cell) != WorldMap.Type.EMPTY:
+		var kind := first.stored_type(cell)
+		if _contains(rubble, cell):
+			if kind != WorldMap.Type.RUBBLE:
+				failures.append("rubble heap missing at %s" % cell)
+				return
+		elif kind != WorldMap.Type.EMPTY or second.stored_type(cell) != WorldMap.Type.EMPTY:
 			failures.append("destroyed tile was refilled at %s" % cell)
 			return
 	if _count_box(first, Vector3i(6, 3, 5), Vector3i(8, 5, 8)) > before_solids:
 		failures.append("destroying a wall section increased the solid-tile count")
-	var rubble: Array = plan_a["rubble"]
 	var unique: Dictionary = {}
 	for cell in rubble:
 		unique[cell] = true
 		if cell.y != WorldMap.FLOOR_TOP:
 			failures.append("rubble stacked into a wall tile at %s" % cell)
-			return
-		if cell.z <= 8 and cell.z >= 6 and cell.x >= 6 and cell.x <= 8 and cell.y >= 3 and cell.y <= 5:
-			failures.append("rubble was written back into the hole at %s" % cell)
 			return
 		if first.stored_type(cell) != WorldMap.Type.RUBBLE or second.stored_type(cell) != WorldMap.Type.RUBBLE:
 			failures.append("rubble tile missing at %s" % cell)
@@ -266,6 +268,17 @@ func _check_shot(failures: PackedStringArray) -> void:
 	var twin := second.plan_ground_rubble(Vector3i(7, WorldMap.FLOOR_TOP, 12), 6, normal)
 	if not _same(again, twin):
 		failures.append("tank-scatter rubble was not deterministic")
+	var stack := WorldMap.new()
+	stack.set_full_block(Vector3i(2, 1, 2), WorldMap.Type.BRICK)
+	stack.set_full_block(Vector3i(2, 2, 2), WorldMap.Type.BRICK)
+	var dropped := stack.plan_shot(Vector3i(7, 4, 8), Vector3i(0, 0, 1), 1)
+	if not _contains(dropped["cleared"], Vector3i(7, 6, 7)):
+		failures.append("a block left without support did not fall")
+	stack.apply_plan(dropped)
+	if stack.stored_type(Vector3i(7, 6, 7)) != WorldMap.Type.EMPTY:
+		failures.append("fallen block stayed in the air")
+	if stack.stored_type(Vector3i(7, 3, 7)) != WorldMap.Type.RUBBLE:
+		failures.append("fallen block did not become ground rubble")
 
 
 func _check_penetration(failures: PackedStringArray) -> void:
@@ -348,6 +361,7 @@ func _check_layout(failures: PackedStringArray) -> void:
 			failures.append("arena is missing %s" % name)
 	if tall < 1:
 		failures.append("no wall reaches about 27 m")
+	_assert_supported(map, failures)
 	var front := spawn.z
 	while front > 0 and not map.blocks_tank(Vector3i(spawn.x, 4, front)):
 		front -= 1
@@ -367,12 +381,17 @@ func _check_open_side(failures: PackedStringArray) -> void:
 	var hit := Vector3i(7, 4, 8)
 	var plan := map.plan_shot(hit, Vector3i(0, 0, 1))
 	var rubble: Array = plan["rubble"]
-	var toward := 0
+	var cleared: Array = plan["cleared"]
+	var footprint: Dictionary = {}
+	for cell in cleared:
+		footprint[Vector2i(cell.x, cell.z)] = true
+	if rubble.is_empty():
+		failures.append("the hole left no rubble heap")
+		return
 	for cell in rubble:
-		if cell.z > hit.z:
-			toward += 1
-	if rubble.is_empty() or toward * 2 < rubble.size():
-		failures.append("rubble did not settle on the open side of the wall")
+		if not footprint.has(Vector2i(cell.x, cell.z)) or cell.y != WorldMap.FLOOR_TOP:
+			failures.append("rubble heap left the floor of the hole at %s" % cell)
+			return
 
 
 func _check_hitscan(failures: PackedStringArray) -> void:
@@ -402,8 +421,8 @@ func _check_mesh(failures: PackedStringArray) -> void:
 		Vector3i(0, 4, 0): WorldMap.Type.BRICK,
 	}
 	var pair := _mesh(stacked)
-	if _index_count(pair) != 60:
-		failures.append("stacked tiles meshed %d indices, expected 60 separate cubes" % _index_count(pair))
+	if _index_count(pair) != 72:
+		failures.append("stacked tiles meshed %d indices, expected 72 closed cubes" % _index_count(pair))
 	var inset := false
 	var tile_verts: PackedVector3Array = one.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	for vert in tile_verts:
@@ -476,6 +495,32 @@ func _bit_count(bits: int) -> int:
 		count += rest & 1
 		rest >>= 1
 	return count
+
+
+func _assert_supported(map: WorldMap, failures: PackedStringArray) -> void:
+	for x in WorldMap.ARENA_BLOCKS:
+		for z in WorldMap.ARENA_BLOCKS:
+			for y in 12:
+				var block := Vector3i(x, y, z)
+				var bits := map.occupancy_mask(block)
+				if bits == 0:
+					continue
+				for bit in 27:
+					if (bits & (1 << bit)) == 0:
+						continue
+					var tile := Vector3i(
+						x * 3 + bit % 3,
+						y * 3 + WorldMap.idiv(bit, 3) % 3,
+						z * 3 + WorldMap.idiv(bit, 9),
+					)
+					if tile.y <= WorldMap.FLOOR_TOP:
+						continue
+					if map.stored_type(tile) == WorldMap.Type.RUBBLE:
+						continue
+					var under := map.stored_type(tile + Vector3i(0, -1, 0))
+					if under == WorldMap.Type.EMPTY or under == WorldMap.Type.RUBBLE:
+						failures.append("unsupported tile at %s" % tile)
+						return
 
 
 func _count_box(map: WorldMap, lo: Vector3i, hi: Vector3i) -> int:

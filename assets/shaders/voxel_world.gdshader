@@ -2,8 +2,11 @@ shader_type spatial;
 render_mode cull_back;
 
 uniform vec4 albedo : source_color = vec4(0.7, 0.7, 0.7, 1.0);
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform float tex_weight = 0.0;
+uniform float tex_world = 3.0;
 uniform float tile_size = 1.0;
-uniform float mortar : hint_range(0.0, 0.25) = 0.09;
+uniform float mortar : hint_range(0.0, 0.25) = 0.04;
 uniform float metallic : hint_range(0.0, 1.0) = 0.0;
 uniform float roughness : hint_range(0.0, 1.0) = 0.88;
 // 0 brick, 1 stone, 2 steel, 3 bush, 4 floor, 5 rubble
@@ -25,70 +28,36 @@ void vertex() {
 
 void fragment() {
 	float shade = COLOR.r;
-	vec3 cell = floor(world_position / tile_size);
-	float vary = hash13(cell);
-	vec3 color = albedo.rgb * shade;
-	color *= mix(0.86, 1.08, vary);
-
-	vec3 sample_pos = world_position;
-	if (style == 1) {
-		float warp = (hash13(cell + vec3(4.0, 1.0, 9.0)) - 0.5) * tile_size * 0.28;
-		sample_pos.x += warp;
-		sample_pos.z += hash13(cell.zyx) * tile_size * 0.12;
-		color *= mix(0.78, 1.12, hash13(cell + vec3(2.0, 7.0, 1.0)));
-	} else if (style == 3) {
-		color = mix(color, vec3(0.12, 0.38, 0.08), 0.25);
-		color *= mix(0.7, 1.25, hash13(cell + vec3(8.0, 3.0, 5.0)));
-	} else if (style == 4) {
-		color *= mix(0.92, 1.05, vary);
-	} else if (style == 6) {
-		color = mix(vec3(0.12, 0.32, 0.55), vec3(0.35, 0.62, 0.78), vary);
-	} else if (style == 7) {
-		color = mix(vec3(0.7, 0.84, 0.92), vec3(0.9, 0.96, 1.0), vary);
-	} else if (style == 8) {
-		color = mix(vec3(0.55, 0.32, 0.08), vec3(0.9, 0.7, 0.22), vary);
-	}
-
-	vec3 edge = min(fract(sample_pos / tile_size), 1.0 - fract(sample_pos / tile_size));
-	float line = 1.0;
-	if (abs(world_normal.x) < 0.6) {
-		line = min(line, edge.x);
-	}
-	if (abs(world_normal.y) < 0.6) {
-		line = min(line, edge.y);
-	}
-	if (abs(world_normal.z) < 0.6) {
-		line = min(line, edge.z);
-	}
-	float bevel = smoothstep(0.0, mortar * 1.7, line);
-	vec3 groove = vec3(0.28);
-	if (style == 1) {
-		groove = vec3(0.32, 0.31, 0.28);
-	} else if (style == 2) {
-		groove = vec3(0.2, 0.22, 0.24);
-	} else if (style == 3) {
-		groove = vec3(0.1, 0.22, 0.06);
-	}
-	color *= mix(groove, vec3(1.0), bevel);
-
-	if (style == 2) {
-		vec3 local = fract(world_position / tile_size);
-		vec2 rivet_a = local.xy;
-		vec2 rivet_b = local.xz;
-		if (abs(world_normal.y) > 0.6) {
-			rivet_a = local.xz;
-			rivet_b = local.xz;
-		} else if (abs(world_normal.x) > 0.6) {
-			rivet_a = local.zy;
+	vec3 color = albedo.rgb;
+	if (style == 4) {
+		color = vec3(0.15, 0.145, 0.135);
+		vec2 grid = abs(fract(world_position.xz) - 0.5);
+		float line = step(0.485, max(grid.x, grid.y));
+		color = mix(color, vec3(0.2, 0.19, 0.175), line * 0.45);
+	} else if (tex_weight > 0.5) {
+		vec3 weight = abs(world_normal);
+		weight = max(weight, vec3(0.001));
+		weight /= weight.x + weight.y + weight.z;
+		vec3 cx = texture(albedo_tex, world_position.zy / tex_world).rgb;
+		vec3 cy = texture(albedo_tex, world_position.xz / tex_world).rgb;
+		vec3 cz = texture(albedo_tex, world_position.xy / tex_world).rgb;
+		color = cx * weight.x + cy * weight.y + cz * weight.z;
+		vec3 edge = min(fract(world_position / tile_size), 1.0 - fract(world_position / tile_size));
+		float seam = 1.0;
+		if (abs(world_normal.x) < 0.6) {
+			seam = min(seam, edge.x);
 		}
-		float rivet = min(length(rivet_a - vec2(0.18)), length(rivet_b - vec2(0.82)));
-		color *= mix(vec3(0.55), vec3(1.0), smoothstep(0.0, 0.07, rivet));
+		if (abs(world_normal.y) < 0.6) {
+			seam = min(seam, edge.y);
+		}
+		if (abs(world_normal.z) < 0.6) {
+			seam = min(seam, edge.z);
+		}
+		color *= mix(vec3(0.62), vec3(1.0), smoothstep(0.0, max(mortar, 0.001), seam));
+	} else if (style == 8) {
+		color = mix(vec3(0.55, 0.32, 0.08), vec3(0.9, 0.7, 0.22), hash13(floor(world_position)));
 	}
-
-	if (style == 0) {
-		color = mix(color, vec3(0.55, 0.16, 0.08), 0.08 * (1.0 - bevel));
-	}
-
+	color *= shade;
 	ALBEDO = color;
 	ROUGHNESS = roughness;
 	METALLIC = metallic;

@@ -16,6 +16,8 @@ const HEIGHT_MAX := 12 * TILES_PER_BLOCK - 1
 const CHUNK_TILES := 24
 ## Visual height of a rubble tile, as a fraction of TILE_SIZE. Heaps stay low.
 const RUBBLE_HEIGHT := 0.22
+## Stored tile byte for a rubble cube of a material: RUBBLE_MARK + material.
+const RUBBLE_MARK := 16
 const HOLE_DEPTH := 3
 
 enum Type { EMPTY = 0, BRICK = 1, STEEL = 2, FLOOR = 3, RUBBLE = 4, STONE = 5, BUSH = 6, WATER = 7, ICE = 8, EAGLE = 9 }
@@ -109,11 +111,69 @@ func set_shaped_block(block: Vector3i, type: int, shape: int) -> void:
 	_note_height(Vector3i(block.x * TILES_PER_BLOCK, top_y, block.z * TILES_PER_BLOCK))
 
 
+## Writes a catalog shape, then drops any tile that does not sit on the floor
+## or on a solid tile. Floating halves and caps never enter the map.
+func set_resting_block(block: Vector3i, type: int, shape: int) -> void:
+	var bits := BlockCatalog.mask(shape)
+	var kept := 0
+	var below: Slot = _blocks.get(block + Vector3i(0, -1, 0))
+	for y in TILES_PER_BLOCK:
+		for z in TILES_PER_BLOCK:
+			for x in TILES_PER_BLOCK:
+				var bit := x + y * TILES_PER_BLOCK + z * TILES_PER_BLOCK * TILES_PER_BLOCK
+				if (bits & (1 << bit)) == 0:
+					continue
+				var supported := false
+				if y > 0:
+					supported = (kept & (1 << (bit - TILES_PER_BLOCK))) != 0
+				elif block.y * TILES_PER_BLOCK <= FLOOR_TOP:
+					supported = true
+				else:
+					var below_bit := x + 2 * TILES_PER_BLOCK + z * TILES_PER_BLOCK * TILES_PER_BLOCK
+					supported = below != null and (below.mask & (1 << below_bit)) != 0 and not _is_rubble_byte(int(below.tiles[below_bit]))
+				if supported:
+					kept |= 1 << bit
+	if kept == 0:
+		return
+	var slot := Slot.new()
+	slot.mask = kept
+	var top_y := block.y * TILES_PER_BLOCK
+	for z in TILES_PER_BLOCK:
+		for y in TILES_PER_BLOCK:
+			for x in TILES_PER_BLOCK:
+				var bit := x + y * TILES_PER_BLOCK + z * TILES_PER_BLOCK * TILES_PER_BLOCK
+				if (kept & (1 << bit)) == 0:
+					continue
+				slot.tiles[bit] = type
+				top_y = maxi(top_y, block.y * TILES_PER_BLOCK + y)
+	_blocks[block] = slot
+	_note_height(Vector3i(block.x * TILES_PER_BLOCK, top_y, block.z * TILES_PER_BLOCK))
+
+
 func set_tile(tile: Vector3i, type: int) -> void:
 	_write_tile(tile, type)
 
 
 func stored_type(tile: Vector3i) -> int:
+	if not _in_bounds(tile):
+		return Type.EMPTY
+	if tile.y < FLOOR_TOP:
+		return Type.FLOOR
+	var slot: Slot = _blocks.get(block_of(tile))
+	if slot == null:
+		return Type.EMPTY
+	var bit := bit_of(tile)
+	if (slot.mask & (1 << bit)) == 0:
+		return Type.EMPTY
+	var raw := int(slot.tiles[bit])
+	if _is_rubble_byte(raw):
+		return Type.RUBBLE
+	return raw
+
+
+func mesh_sample(tile: Vector3i) -> int:
+	if _concealed.has(tile):
+		return Type.EMPTY
 	if not _in_bounds(tile):
 		return Type.EMPTY
 	if tile.y < FLOOR_TOP:
@@ -172,8 +232,8 @@ static func hole_size(kind: int, level: int) -> int:
 	return 3 * clampi(level, 1, 3)
 
 
-func conceal_rubble(tile: Vector3i) -> void:
-	write_rubble(tile)
+func conceal_rubble(tile: Vector3i, material: int = Type.BRICK) -> void:
+	write_rubble(tile, material)
 	_concealed[tile] = true
 
 
@@ -195,8 +255,11 @@ func clear_tile(tile: Vector3i) -> void:
 	_write_tile(tile, Type.EMPTY)
 
 
-func write_rubble(tile: Vector3i) -> void:
-	_write_tile(tile, Type.RUBBLE)
+func write_rubble(tile: Vector3i, material: int = Type.BRICK) -> void:
+	var kind := material
+	if kind < Type.BRICK or kind == Type.FLOOR or kind == Type.RUBBLE or kind >= RUBBLE_MARK:
+		kind = Type.BRICK
+	_write_tile(tile, RUBBLE_MARK + kind)
 
 
 func plan_shot(hit: Vector3i, open_normal: Vector3i = Vector3i.ZERO, level: int = 1) -> Dictionary:
@@ -222,23 +285,58 @@ func plan_shot(hit: Vector3i, open_normal: Vector3i = Vector3i.ZERO, level: int 
 			return a.z < b.z
 		return a.x < b.x
 	)
-	var lo := cleared[0]
-	var hi := cleared[0]
-	for tile in cleared:
-		lo = lo.min(tile)
-		hi = hi.max(tile)
 	var sim := duplicate_map()
+	var mats: Dictionary = {}
 	for tile in cleared:
+		mats[tile] = sim.stored_material(tile)
 		sim.clear_tile(tile)
+	var seeds: Array[Vector3i] = []
+	seeds.append_array(cleared)
+	var fallen := _drop_unsupported(sim, seeds)
+	var fall_tiles: Array = fallen.keys()
+	fall_tiles.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
+		if a.y != b.y:
+			return a.y < b.y
+		if a.z != b.z:
+			return a.z < b.z
+		return a.x < b.x
+	)
+	for tile in fall_tiles:
+		var fallen_tile: Vector3i = tile
+		cleared.append(fallen_tile)
+		mats[fallen_tile] = int(fallen[fallen_tile])
 	var rubble: Array[Vector3i] = []
-	for _i in cleared.size():
-		var rest := _find_ground(sim, hit, normal, lo, hi)
-		if rest.y < 0:
-			break
-		sim.write_rubble(rest)
+	var rubble_mat: Dictionary = {}
+	var columns: Dictionary = {}
+	for tile in cleared:
+		var key := Vector2i(tile.x, tile.z)
+		if not columns.has(key) or tile.y < int(columns[key]):
+			columns[key] = tile.y
+			rubble_mat[key] = int(mats.get(tile, Type.BRICK))
+	var keys: Array = columns.keys()
+	keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		if a.x != b.x:
+			return a.x < b.x
+		return a.y < b.y
+	)
+	for key in keys:
+		var column: Vector2i = key
+		var y := int(columns[column])
+		while y > FLOOR_TOP:
+			var under := sim.stored_type(Vector3i(column.x, y - 1, column.y))
+			if under != Type.EMPTY and under != Type.RUBBLE:
+				break
+			y -= 1
+		var rest := Vector3i(column.x, y, column.y)
+		if not _in_bounds(rest) or sim.stored_type(rest) != Type.EMPTY:
+			continue
+		var material := int(rubble_mat.get(column, Type.BRICK))
+		sim.write_rubble(rest, material)
 		rubble.append(rest)
+		rubble_mat[rest] = material
 	result["cleared"] = cleared
 	result["rubble"] = rubble
+	result["rubble_mat"] = rubble_mat
 	return result
 
 
@@ -262,11 +360,12 @@ func plan_ground_rubble(origin: Vector3i, count: int, open_normal: Vector3i = Ve
 func apply_plan(plan: Dictionary) -> void:
 	for tile in plan["cleared"]:
 		clear_tile(tile)
+	var mats: Dictionary = plan.get("rubble_mat", {})
 	for tile in plan["rubble"]:
 		var cell: Vector3i = tile
 		if cell.y < 0:
 			continue
-		write_rubble(cell)
+		write_rubble(cell, int(mats.get(cell, Type.BRICK)))
 
 
 func commit_rubble_tile(tile: Vector3i) -> void:
@@ -284,7 +383,7 @@ func _write_tile(tile: Vector3i, type: int) -> void:
 	var previous := Type.EMPTY
 	if slot != null and (slot.mask & flag) != 0:
 		previous = int(slot.tiles[bit])
-	if previous == Type.RUBBLE:
+	if _is_rubble_byte(previous):
 		rubble_count -= 1
 	if type == Type.EMPTY:
 		if slot == null:
@@ -299,7 +398,7 @@ func _write_tile(tile: Vector3i, type: int) -> void:
 		_blocks[block] = slot
 	slot.mask |= flag
 	slot.tiles[bit] = type
-	if type == Type.RUBBLE:
+	if _is_rubble_byte(type):
 		rubble_count += 1
 	if type != Type.EMPTY:
 		_note_height(tile)
@@ -349,6 +448,54 @@ func _in_hole(tile: Vector3i, kind: int, level: int) -> bool:
 	if there == Type.BUSH:
 		return false
 	return penetrates(there, level)
+
+
+func stored_material(tile: Vector3i) -> int:
+	if not _in_bounds(tile) or tile.y < FLOOR_TOP:
+		return Type.BRICK
+	var slot: Slot = _blocks.get(block_of(tile))
+	if slot == null:
+		return Type.BRICK
+	var bit := bit_of(tile)
+	if (slot.mask & (1 << bit)) == 0:
+		return Type.BRICK
+	var raw := int(slot.tiles[bit])
+	if raw >= RUBBLE_MARK:
+		return raw - RUBBLE_MARK
+	if raw == Type.RUBBLE or raw == Type.EMPTY:
+		return Type.BRICK
+	return raw
+
+
+func _is_rubble_byte(raw: int) -> bool:
+	return raw == Type.RUBBLE or raw >= RUBBLE_MARK
+
+
+func _drop_unsupported(sim: WorldMap, seeds: Array[Vector3i]) -> Dictionary:
+	var dropped: Dictionary = {}
+	var seen: Dictionary = {}
+	var pending: Array[Vector3i] = []
+	for tile in seeds:
+		pending.append(tile + Vector3i(0, 1, 0))
+	var cursor := 0
+	while cursor < pending.size():
+		var tile: Vector3i = pending[cursor]
+		cursor += 1
+		if seen.has(tile):
+			continue
+		seen[tile] = true
+		if not sim._in_bounds(tile) or tile.y <= FLOOR_TOP:
+			continue
+		var kind := sim.stored_type(tile)
+		if kind == Type.EMPTY or kind == Type.FLOOR or kind == Type.RUBBLE:
+			continue
+		var under := sim.stored_type(tile + Vector3i(0, -1, 0))
+		if under != Type.EMPTY and under != Type.RUBBLE:
+			continue
+		dropped[tile] = sim.stored_material(tile)
+		sim.clear_tile(tile)
+		pending.append(tile + Vector3i(0, 1, 0))
+	return dropped
 
 
 func _find_ground(sim: WorldMap, hit: Vector3i, normal: Vector3i, lo: Vector3i, hi: Vector3i) -> Vector3i:
