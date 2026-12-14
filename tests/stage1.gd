@@ -310,14 +310,10 @@ func _check_penetration(failures: PackedStringArray) -> void:
 	var bush_hit := Vector3i(7, 4, 14)
 	var bush := map.plan_shot(bush_hit, normal, 3)
 	var bush_cleared: Array = bush["cleared"]
-	if bush_cleared.is_empty():
-		failures.append("a shell did not clear bush")
-	if bush_cleared.size() > 27:
-		failures.append("bush hole was larger than 3 m")
-	for cell in bush_cleared:
-		if absi(cell.x - bush_hit.x) > 1 or absi(cell.y - bush_hit.y) > 1:
-			failures.append("bush hole was wider than 3 m at %s" % cell)
-			return
+	if not bush_cleared.is_empty():
+		failures.append("a shell plan cleared bush tiles")
+	if map.stored_type(bush_hit) != WorldMap.Type.BUSH:
+		failures.append("shot planning changed the bush tile")
 
 
 func _check_layout(failures: PackedStringArray) -> void:

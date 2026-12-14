@@ -80,6 +80,9 @@ jobs:
       - name: Stage 1 rules
         run: godot --headless --path . --script res://tests/stage1.gd
 
+      - name: Bush gameplay regressions
+        run: godot --headless --path . --script res://tests/bush_drive.gd
+
       - name: Export Windows
         run: |
           set -euo pipefail
