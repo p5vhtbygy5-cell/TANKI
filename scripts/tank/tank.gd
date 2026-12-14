@@ -41,6 +41,7 @@ var _barrel_at := PackedVector3Array()
 
 
 func _ready() -> void:
+	add_to_group("drivable_tank")
 	_build_visual()
 
 

@@ -321,6 +321,10 @@ func _check_penetration(failures: PackedStringArray) -> void:
 
 
 func _check_layout(failures: PackedStringArray) -> void:
+	var bush_map := WorldMap.new()
+	bush_map.set_full_block(Vector3i(2, 1, 2), WorldMap.Type.BUSH)
+	if bush_map.blocks_tank(Vector3i(7, 4, 7)):
+		failures.append("bush blocked a tank")
 	if not is_equal_approx(WorldMap.TILE_SIZE, 1.0):
 		failures.append("tile size is not 1 m")
 	if WorldMap.TILE_MAX + 1 < 250:

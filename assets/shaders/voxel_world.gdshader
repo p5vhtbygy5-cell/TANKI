@@ -11,6 +11,7 @@ uniform float metallic : hint_range(0.0, 1.0) = 0.0;
 uniform float roughness : hint_range(0.0, 1.0) = 0.88;
 // 0 brick, 1 stone, 2 steel, 3 bush, 4 floor, 5 rubble
 uniform int style = 0;
+uniform vec4 sway_tanks[6];
 
 varying vec3 world_position;
 varying vec3 world_normal;
@@ -24,6 +25,20 @@ float hash13(vec3 p) {
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
+	if (style == 3) {
+		vec2 push = vec2(0.0);
+		for (int i = 0; i < 6; i++) {
+			vec2 away = world_position.xz - sway_tanks[i].xz;
+			float distance_to_tank = length(away);
+			float influence = (1.0 - smoothstep(0.6, 3.2, distance_to_tank)) * sway_tanks[i].w;
+			float phase = TIME * 9.0 + hash13(vec3(sway_tanks[i].xz, float(i))) * 6.28318;
+			push += normalize(away + vec2(0.001)) * sin(phase) * influence * 0.08;
+		}
+		if (length(push) > 0.08) {
+			push = normalize(push) * 0.08;
+		}
+		VERTEX.xz += push;
+	}
 }
 
 void fragment() {

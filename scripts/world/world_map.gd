@@ -206,7 +206,7 @@ func blocks_tank(tile: Vector3i) -> bool:
 	var kind := stored_type(tile)
 	return (
 		kind == Type.BRICK or kind == Type.STEEL or kind == Type.STONE
-		or kind == Type.BUSH or kind == Type.WATER or kind == Type.ICE or kind == Type.EAGLE
+		or kind == Type.WATER or kind == Type.ICE or kind == Type.EAGLE
 	)
 
 

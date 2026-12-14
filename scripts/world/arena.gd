@@ -9,6 +9,9 @@ var _camera_ready := false
 var _chip: StandardMaterial3D
 var _dust: StandardMaterial3D
 var _spark: StandardMaterial3D
+var _sway_clock := 0.0
+var _sway_positions: Dictionary = {}
+var _sway_energy: Dictionary = {}
 
 
 func _ready() -> void:
@@ -30,6 +33,10 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_follow_camera(delta)
+	_sway_clock += delta
+	if _sway_clock >= 0.1:
+		_update_bush_sway(_sway_clock)
+		_sway_clock = 0.0
 	_trauma = maxf(_trauma - delta * 1.7, 0.0)
 	if ui != null and ui.debug_open:
 		ui.set_debug_text("FPS %d\nodłamki %d\ngruz %d\nmoc %d" % [
@@ -38,6 +45,42 @@ func _process(delta: float) -> void:
 			map.rubble_count,
 			int($Tank.shell_power),
 		])
+
+
+func _update_bush_sway(delta: float) -> void:
+	var sway := PackedVector4Array()
+	for node in get_tree().get_nodes_in_group("drivable_tank"):
+		if not node is Node3D or not is_instance_valid(node):
+			continue
+		var tank := node as Node3D
+		var key := tank.get_instance_id()
+		var at := tank.global_position
+		var previous: Vector3 = _sway_positions.get(key, at)
+		_sway_positions[key] = at
+		var tile_x := floori(at.x / WorldMap.TILE_SIZE)
+		var tile_z := floori(at.z / WorldMap.TILE_SIZE)
+		var near_bush := false
+		for x in range(tile_x - 2, tile_x + 3):
+			for z in range(tile_z - 2, tile_z + 3):
+				for y in range(WorldMap.FLOOR_TOP + 1, WorldMap.FLOOR_TOP + 9):
+					if map.stored_type(Vector3i(x, y, z)) == WorldMap.Type.BUSH:
+						near_bush = true
+						break
+				if near_bush:
+					break
+			if near_bush:
+				break
+		var energy := float(_sway_energy.get(key, 0.0))
+		if near_bush and at.distance_to(previous) > 0.012:
+			energy = 1.0
+		else:
+			energy = maxf(energy - delta * 1.5, 0.0)
+		_sway_energy[key] = energy
+		if sway.size() < 6:
+			sway.append(Vector4(at.x, at.y, at.z, energy))
+	while sway.size() < 6:
+		sway.append(Vector4.ZERO)
+	($Chunks as ChunkWorld).set_sway_tanks(sway)
 
 
 func _unhandled_input(event: InputEvent) -> void:

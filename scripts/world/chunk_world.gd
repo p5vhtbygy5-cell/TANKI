@@ -22,6 +22,7 @@ var _materials: Dictionary = {}
 var _chunks: Dictionary = {}
 var _pending: Array[Vector3i] = []
 var _flush_queued := false
+var _sway_tanks := PackedVector4Array()
 
 
 func _ready() -> void:
@@ -92,12 +93,16 @@ func _rebuild(index: Vector3i) -> void:
 				var world: Vector3i = origin + Vector3i(x - 1, y - 1, z - 1)
 				volume[ChunkMesher.volume_index(dims, x, y, z)] = map.mesh_sample(world)
 	var mesh := ArrayMesh.new()
+	var collision_mesh := ArrayMesh.new()
 	for type_id in _TYPES:
 		var part := ChunkMesher.build_from_volume(volume, dims, origin, size, type_id, WorldMap.TILE_SIZE)
 		if part == null:
 			continue
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part.surface_get_arrays(0))
+		var surface_arrays: Array = part.surface_get_arrays(0)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface_arrays)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, _material(type_id))
+		if type_id != WorldMap.Type.BUSH:
+			collision_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface_arrays)
 	if mesh.get_surface_count() == 0:
 		return
 	var instance := MeshInstance3D.new()
@@ -109,10 +114,24 @@ func _rebuild(index: Vector3i) -> void:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	var shape_node := CollisionShape3D.new()
-	shape_node.shape = mesh.create_trimesh_shape()
+	shape_node.shape = collision_mesh.create_trimesh_shape() if collision_mesh.get_surface_count() > 0 else null
 	body.add_child(shape_node)
-	add_child(body)
-	_chunks[index] = [instance, body]
+	var chunk_nodes: Array = [instance]
+	if shape_node.shape != null:
+		add_child(body)
+		chunk_nodes.append(body)
+	else:
+		body.free()
+	_chunks[index] = chunk_nodes
+	if _sway_tanks.size() > 0:
+		_material(WorldMap.Type.BUSH).set_shader_parameter("sway_tanks", _sway_tanks)
+
+
+func set_sway_tanks(tanks: PackedVector4Array) -> void:
+	if tanks == _sway_tanks:
+		return
+	_sway_tanks = tanks
+	_material(WorldMap.Type.BUSH).set_shader_parameter("sway_tanks", _sway_tanks)
 
 
 func _material(type_id: int) -> ShaderMaterial:
