@@ -12,6 +12,9 @@ var _spark: StandardMaterial3D
 var _sway_clock := 0.0
 var _sway_positions: Dictionary = {}
 var _sway_energy: Dictionary = {}
+var _debris_pool: Array[RigidBody3D] = []
+var _active_debris_count := 0
+var _chip_materials: Dictionary = {}
 
 
 func _ready() -> void:
@@ -41,7 +44,7 @@ func _process(delta: float) -> void:
 	if ui != null and ui.debug_open:
 		ui.set_debug_text("FPS %d\nodłamki %d\ngruz %d\nmoc %d" % [
 			Engine.get_frames_per_second(),
-			$Debris.get_child_count(),
+			_active_debris_count,
 			map.rubble_count,
 			int($Tank.shell_power),
 		])
@@ -231,7 +234,7 @@ func _shatter_tank(tank: Node, normal: Vector3i) -> void:
 
 
 func _spill_rubble(sources: Array, rests: Array, hit: Vector3i, normal: Vector3i, color: Color, mats: Dictionary = {}, fallback: int = WorldMap.Type.BRICK) -> void:
-	var room := WorldMap.DEBRIS_BUDGET - $Debris.get_child_count()
+	var room := WorldMap.DEBRIS_BUDGET - _active_debris_count
 	var limit := mini(sources.size(), rests.size())
 	for i in limit:
 		var rest: Vector3i = rests[i]
@@ -254,27 +257,37 @@ func _spill_rubble(sources: Array, rests: Array, hit: Vector3i, normal: Vector3i
 
 
 func _launch_debris(source: Vector3i, rest: Vector3i, _hit: Vector3i, _normal: Vector3i = Vector3i.ZERO, color: Color = Color(0.7, 0.28, 0.14)) -> void:
-	var body := RigidBody3D.new()
+	var body: RigidBody3D
+	if _debris_pool.is_empty():
+		body = RigidBody3D.new()
+		body.mass = 0.3
+		body.gravity_scale = 1.75
+		body.linear_damp = 0.4
+		body.angular_damp = 0.5
+		var box := BoxMesh.new()
+		box.size = Vector3.ONE * 0.22
+		var visual := MeshInstance3D.new()
+		visual.mesh = box
+		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _fancy else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var shape := CollisionShape3D.new()
+		var box_shape := BoxShape3D.new()
+		box_shape.size = box.size
+		shape.shape = box_shape
+		body.add_child(visual)
+		body.add_child(shape)
+		$Debris.add_child(body)
+	else:
+		body = _debris_pool.pop_back()
+	var visual := body.get_child(0) as MeshInstance3D
+	visual.material_override = _chip_material(color)
 	body.collision_layer = 2
 	body.collision_mask = 3
-	body.mass = 0.3
-	body.gravity_scale = 1.75
-	body.linear_damp = 0.4
-	body.angular_damp = 0.5
-	var box := BoxMesh.new()
-	box.size = Vector3.ONE * 0.22
-	var visual := MeshInstance3D.new()
-	visual.mesh = box
-	visual.material_override = _chip_material(color)
-	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _fancy else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var shape := CollisionShape3D.new()
-	var box_shape := BoxShape3D.new()
-	box_shape.size = box.size
-	shape.shape = box_shape
-	body.add_child(visual)
-	body.add_child(shape)
-	$Debris.add_child(body)
+	body.freeze = false
+	body.visible = true
+	body.sleeping = false
+	_active_debris_count += 1
 	body.global_position = WorldMap.tile_center(source)
+	body.global_transform = Transform3D(Basis.IDENTITY, body.global_position)
 	var target := Vector3(
 		float(rest.x) + 0.5,
 		float(WorldMap.FLOOR_TOP) + (float(rest.y - WorldMap.FLOOR_TOP) + 0.5) * WorldMap.RUBBLE_HEIGHT,
@@ -296,8 +309,22 @@ func _launch_debris(source: Vector3i, rest: Vector3i, _hit: Vector3i, _normal: V
 	get_tree().create_timer(flight_time).timeout.connect(func() -> void:
 		_settle_debris(token)
 		if is_instance_valid(body):
-			body.queue_free()
+			_release_debris(body)
 	)
+
+
+func _release_debris(body: RigidBody3D) -> void:
+	if body == null or not is_instance_valid(body) or _debris_pool.has(body):
+		return
+	_active_debris_count = maxi(0, _active_debris_count - 1)
+	body.linear_velocity = Vector3.ZERO
+	body.angular_velocity = Vector3.ZERO
+	body.collision_layer = 0
+	body.collision_mask = 0
+	body.freeze = true
+	body.visible = false
+	body.global_position = Vector3(0.0, -1000.0, 0.0)
+	_debris_pool.append(body)
 
 
 func _settle_debris(tile: Vector3i) -> void:
@@ -449,9 +476,12 @@ func _style_world() -> void:
 
 
 func _chip_material(color: Color = Color(0.7, 0.28, 0.14)) -> StandardMaterial3D:
+	if _chip_materials.has(color):
+		return _chip_materials[color]
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.roughness = 0.86
+	_chip_materials[color] = mat
 	return mat
 
 

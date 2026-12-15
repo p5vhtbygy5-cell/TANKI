@@ -53,7 +53,7 @@ Typy i ich rola w grze (własne reguły w duchu oryginału, nie skopiowane mapy)
 | Lód | Wygląd lodu. Ślizg jest później. Na razie pęka jak cegła i zatrzymuje czołg. |
 | Orzeł | Nie pęka. Czołg go nie przejeżdża. |
 
-Każdy kafelek jest zamkniętą kostką: sześć ścian, szczelina około 7 cm, vertex AO. Ściana między dwoma kafelkami zostaje, bo szczelina ją odsłania. Podłoga jest osobno: gładka, ciemna, ze słabą siatką. Jeden chunk to jedna siatka i jeden collider (24 m). Przebudowuje się tylko chunk trafienia. Atlas 64 px w `assets/textures/voxel_atlas.png` dostarcza wariantów płyt cegły, kamienia i stali. Shader wybiera teksturę oraz odcień z deterministycznej pozycji wokselu. Pozostałe materiały korzystają z tekstur w `assets/textures/`.
+Ściany chunków mają culling wspólnych ścian między pełnymi kafelkami, z vertex AO na widocznych krawędziach. Atlas 64 px w `assets/textures/voxel_atlas.png` dostarcza wariantów płyt cegły, kamienia i stali; shader wybiera wariant oraz odcień z deterministycznej pozycji wokselu, dzieląc lico kafelka na siatkę 4×4. Podłoga jest osobno: gładka, ciemna, ze słabą siatką. Jeden chunk to jedna siatka i jeden collider (24 m). Przebudowuje się tylko chunk trafienia i sąsiedni chunk, jeśli zmiana wypada na jego granicy. Pozostałe materiały korzystają z tekstur w `assets/textures/`.
 
 ## Katalog kształtów (etap 2)
 
@@ -81,7 +81,7 @@ Trafiony blok rozpada się na kafelki. Kafelki lecą i **zostają na zawsze** ja
 Zrobione w etapie 1 (lot i zatrzymanie). Zgodność klientów zostaje na etap 4:
 
 - Dane mapy są pocięte na chunki. Każdy blok ma maskę kafelek, które jeszcze stoją.
-- Statyczne chunki mają vertex AO. Ściana kafelka jest jednym quadem. Sąsiednie kafelki nie są sklejane.
+- Statyczne chunki mają vertex AO. Sąsiednie pełne kafelki nie emitują wspólnej, ukrytej ściany. Widoczne materiały nadal wybierają własny wariant atlasu z pozycji kafelka.
 - Latający kafelek to tymczasowe ciało fizyczne. Jest na to budżet, żeby seria trafień nie tworzyła nieskończenie wielu ciał.
 - Po locie kafelek zamraża się z powrotem w danych chunka.
 - W grze sieciowej serwer wysyła zdarzenie trafienia. Miejsce spoczynku gruzu wynika z deterministycznych reguł na liczbach całkowitych, więc każdy klient dostaje ten sam układ bez synchronizowania swobodnej fizyki.
@@ -163,7 +163,7 @@ Na desktopie zostaje emulacja dotyku myszą, więc drążki da się sprawdzić b
 
 Naraz leci jeden pocisk. Limit i krótki cooldown są stałymi, da się je zmienić w jednym miejscu. Pocisk leci prosto, razem z pochyleniem lufy. Linia celowania powtarza ten tor.
 
-Zniszczone kafelki lecą krótko jako ciała Jolt, z obrotem. Jest budżet aktywnych ciał; reszta to tanie odłamki bez fizyki. Fizyka obsługuje lot. Deterministyczny plan na liczbach całkowitych rozkłada gruz na sąsiednich kafelkach, warstwami wyższymi bliżej środka. Po locie kafelki wracają do danych chunka jako gruz, a ich widok i collider są scalone. Gruz nie znika. Drugi strzał widzi pola zarezerwowane przez lecące odłamki już w danych, więc dwa wybuchy nie kładą dwóch kafelek w jednym polu.
+Zniszczone kafelki lecą krótko jako osobne ciała Jolt w kształcie kostek, z obrotem. Jest budżet aktywnych ciał, a zwolnione ciała trafiają do puli; reszta od razu trafia do deterministycznego planu sterty. Po locie kafelki wracają do danych chunka jako gruz. Widok i collider są scalone na poziomie chunka, a każda pozycja gruzu rysuje kostki o boku około 0,28 m z małymi szczelinami, nie cienką płytę. Gruz nie znika. Drugi strzał widzi pola zarezerwowane przez lecące odłamki już w danych, więc dwa wybuchy nie kładą dwóch kafelek w jednym polu.
 
 Przy strzale i przy trafieniu: błysk z lufy, pył, lekkie trzęsienie kamery. Dźwięku jeszcze nie ma. Jest zaczep `Sound.play`, żeby etap 5 podłączył własne sample bez ruszania miejsc wywołania.
 
@@ -176,6 +176,10 @@ Bonusy w duchu oryginału są zatwierdzone, ale jeszcze ich nie ma: hełm, łopa
 ## Czego ten dokument nie uruchamia
 
 Etap 2 i dalsze nie są zaczęte. Atrapa z napisem „TANKI – etap 0” została zdjęta. Nie wraca.
+
+## Wersja 0.4.1 — wydajność ścian i gruz
+
+Chunk meshing pomija nieobecne materiały i wspólne ściany pełnych kafelków. Przebudowa nadal obejmuje tylko dotknięty chunk, z sąsiadem wyłącznie przy zmianie na jego krawędzi. Po osiądnięciu gruz jest renderowany jako małe kostki o widocznej grubości. Pomiar stałego widoku i szczegóły optymalizacji są w `docs/PERF_0.4.1.md`; ocenę gotowego dodatku voxelowego opisuje `docs/VOXEL_TOOLS_EVAL.md`.
 
 ## Wersja 0.4.0 — wokselowe ściany
 

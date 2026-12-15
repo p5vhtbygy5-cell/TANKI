@@ -95,13 +95,15 @@ func _check_tank_heap(failures: PackedStringArray) -> void:
 	var hit := Vector3i(cx + 1, 4, 77)
 	var expected_plan := map.plan_shot(hit, Vector3i(0, 0, 1), 1)
 	arena._on_projectile_finished({"hit": true, "tile": hit, "normal": Vector3i(0, 0, 1), "power": 1}, WorldMap.tile_center(hit))
-	if arena.get_node("Debris").get_child_count() == 0:
+	if arena._active_debris_count == 0:
 		failures.append("shell impact did not launch physical debris")
 	for _frame in 110:
 		await physics_frame
 		await process_frame
-	if arena.get_node("Debris").get_child_count() != 0:
+	if arena._active_debris_count != 0:
 		failures.append("debris did not settle into the static map")
+	if arena._debris_pool.is_empty():
+		failures.append("settled debris bodies were not returned to the pool")
 	var heap_tiles: Array = expected_plan["rubble"]
 	var chunk_world: ChunkWorld = arena.get_node("Chunks")
 	for cell: Vector3i in heap_tiles:
