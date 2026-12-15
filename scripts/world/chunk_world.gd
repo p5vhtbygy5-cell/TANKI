@@ -18,15 +18,23 @@ const _TYPES: Array[int] = [
 
 var map: WorldMap
 var _shader: Shader
+var _atlas_layout: Dictionary = {}
 var _materials: Dictionary = {}
 var _chunks: Dictionary = {}
 var _pending: Array[Vector3i] = []
 var _flush_queued := false
 var _sway_tanks := PackedVector4Array()
+var rebuild_count := 0
+var last_rebuilt: Array[Vector3i] = []
 
 
 func _ready() -> void:
 	_shader = load("res://assets/shaders/voxel_world.gdshader")
+	var atlas_file := FileAccess.open("res://assets/textures/voxel_atlas.json", FileAccess.READ)
+	if atlas_file != null:
+		var parsed: Variant = JSON.parse_string(atlas_file.get_as_text())
+		if parsed is Dictionary:
+			_atlas_layout = parsed.get("64", {})
 
 
 func rebuild_all() -> void:
@@ -70,13 +78,16 @@ func _flush() -> void:
 		elif local.z == CHUNK_TILES - 1:
 			dirty[index + Vector3i(0, 0, 1)] = true
 	_pending.clear()
+	last_rebuilt.clear()
 	for index in dirty.keys():
 		if index.x < 0 or index.y < 0 or index.z < 0:
 			continue
 		_rebuild(index)
+		last_rebuilt.append(index)
 
 
 func _rebuild(index: Vector3i) -> void:
+	rebuild_count += 1
 	_free_chunk(index)
 	var origin := _origin(index)
 	var top := map.chunk_column_top(index.x, index.z)
@@ -142,12 +153,20 @@ func _material(type_id: int) -> ShaderMaterial:
 	mat.set_shader_parameter("albedo", _albedo(type_id))
 	mat.set_shader_parameter("tile_size", WorldMap.TILE_SIZE)
 	mat.set_shader_parameter("style", _style(type_id))
-	mat.set_shader_parameter("mortar", 0.0 if type_id == WorldMap.Type.FLOOR else 0.04)
+	mat.set_shader_parameter("mortar", 0.12 if type_id == WorldMap.Type.BUSH else (0.0 if type_id == WorldMap.Type.FLOOR else 0.04))
 	var texture := _texture(type_id)
 	if texture != null:
 		mat.set_shader_parameter("albedo_tex", texture)
 		mat.set_shader_parameter("tex_weight", 1.0)
 		mat.set_shader_parameter("tex_world", 3.0)
+		if type_id == WorldMap.Type.BRICK or type_id == WorldMap.Type.STONE or type_id == WorldMap.Type.STEEL:
+			var atlas_size: Array = _atlas_layout.get("size", [512, 448])
+			var materials: Dictionary = _atlas_layout.get("materials", {})
+			var brick_data: Dictionary = materials.get("brick", {})
+			var side_rects: Array = brick_data.get("side", [[0, 0, 64, 64]])
+			var plate: Array = side_rects[0]
+			mat.set_shader_parameter("atlas_resolution", Vector2(float(atlas_size[0]), float(atlas_size[1])))
+			mat.set_shader_parameter("atlas_plate_size", Vector2(float(plate[2]), float(plate[3])))
 	if type_id == WorldMap.Type.STEEL:
 		mat.set_shader_parameter("metallic", 0.42)
 		mat.set_shader_parameter("roughness", 0.38)
@@ -213,12 +232,10 @@ func _albedo(type_id: int) -> Color:
 func _texture(type_id: int) -> Texture2D:
 	var file := ""
 	match type_id:
-		WorldMap.Type.BRICK, WorldMap.Type.RUBBLE:
+		WorldMap.Type.BRICK, WorldMap.Type.STONE, WorldMap.Type.STEEL:
+			file = "voxel_atlas.png"
+		WorldMap.Type.RUBBLE:
 			file = "brick.png"
-		WorldMap.Type.STONE:
-			file = "stone.png"
-		WorldMap.Type.STEEL:
-			file = "steel.png"
 		WorldMap.Type.BUSH:
 			file = "bush.png"
 		WorldMap.Type.WATER:

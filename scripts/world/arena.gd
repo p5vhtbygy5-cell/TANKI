@@ -253,7 +253,7 @@ func _spill_rubble(sources: Array, rests: Array, hit: Vector3i, normal: Vector3i
 			map.write_rubble(rest, int(mats.get(rest, fallback)))
 
 
-func _launch_debris(source: Vector3i, rest: Vector3i, hit: Vector3i, normal: Vector3i = Vector3i.ZERO, color: Color = Color(0.7, 0.28, 0.14)) -> void:
+func _launch_debris(source: Vector3i, rest: Vector3i, _hit: Vector3i, _normal: Vector3i = Vector3i.ZERO, color: Color = Color(0.7, 0.28, 0.14)) -> void:
 	var body := RigidBody3D.new()
 	body.collision_layer = 2
 	body.collision_mask = 3
@@ -262,7 +262,7 @@ func _launch_debris(source: Vector3i, rest: Vector3i, hit: Vector3i, normal: Vec
 	body.linear_damp = 0.4
 	body.angular_damp = 0.5
 	var box := BoxMesh.new()
-	box.size = Vector3.ONE * WorldMap.TILE_SIZE * 0.62
+	box.size = Vector3.ONE * 0.22
 	var visual := MeshInstance3D.new()
 	visual.mesh = box
 	visual.material_override = _chip_material(color)
@@ -275,19 +275,25 @@ func _launch_debris(source: Vector3i, rest: Vector3i, hit: Vector3i, normal: Vec
 	body.add_child(shape)
 	$Debris.add_child(body)
 	body.global_position = WorldMap.tile_center(source)
-	var away := WorldMap.tile_center(source) - WorldMap.tile_center(hit) + Vector3(normal) * WorldMap.TILE_SIZE
-	away.y = 0.0
-	if away.length_squared() < 0.0001:
-		away = Vector3(0.35, 0.0, 0.2)
-	var hop := 3.2 + float(WorldMap.hash4(source.x, source.y, source.z, rest.x) % 5) * 0.45
-	body.linear_velocity = away.normalized() * 4.2 + Vector3.UP * hop
+	var target := Vector3(
+		float(rest.x) + 0.5,
+		float(WorldMap.FLOOR_TOP) + (float(rest.y - WorldMap.FLOOR_TOP) + 0.5) * WorldMap.RUBBLE_HEIGHT,
+		float(rest.z) + 0.5,
+	)
+	var displacement := target - body.global_position
+	var away := Vector3(displacement.x, 0.0, displacement.z)
+	var gravity := 9.8 * body.gravity_scale
+	var hop := 4.0 + float(WorldMap.hash4(source.x, source.y, source.z, rest.x) % 4) * 0.25
+	var discriminant := maxf(hop * hop - 2.0 * gravity * displacement.y, 0.0)
+	var flight_time := maxf(Tuning.DEBRIS_LIFETIME, (hop + sqrt(discriminant)) / gravity)
+	body.linear_velocity = away / flight_time + Vector3.UP * hop
 	body.angular_velocity = Vector3(
 		float(WorldMap.hash4(source.x, 1, source.z, 2) % 9) - 4.0,
 		float(WorldMap.hash4(source.y, 3, rest.z, 4) % 9) - 4.0,
 		float(WorldMap.hash4(rest.x, 5, source.y, 6) % 9) - 4.0,
 	)
 	var token := rest
-	get_tree().create_timer(Tuning.DEBRIS_LIFETIME).timeout.connect(func() -> void:
+	get_tree().create_timer(flight_time).timeout.connect(func() -> void:
 		_settle_debris(token)
 		if is_instance_valid(body):
 			body.queue_free()

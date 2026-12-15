@@ -53,7 +53,7 @@ Typy i ich rola w grze (własne reguły w duchu oryginału, nie skopiowane mapy)
 | Lód | Wygląd lodu. Ślizg jest później. Na razie pęka jak cegła i zatrzymuje czołg. |
 | Orzeł | Nie pęka. Czołg go nie przejeżdża. |
 
-Każdy kafelek jest zamkniętą kostką: sześć ścian, szczelina około 7 cm, vertex AO. Ściana między dwoma kafelkami zostaje, bo szczelina ją odsłania. Podłoga jest osobno: gładka, ciemna, ze słabą siatką. Jeden chunk to jedna siatka i jeden collider (24 m). Przebudowuje się tylko chunk trafienia. Tekstury cegły, kamienia, stali, krzaka, wody i lodu leżą w `assets/textures/` (512 px, jedno powtórzenie na 3 m).
+Każdy kafelek jest zamkniętą kostką: sześć ścian, szczelina około 7 cm, vertex AO. Ściana między dwoma kafelkami zostaje, bo szczelina ją odsłania. Podłoga jest osobno: gładka, ciemna, ze słabą siatką. Jeden chunk to jedna siatka i jeden collider (24 m). Przebudowuje się tylko chunk trafienia. Atlas 64 px w `assets/textures/voxel_atlas.png` dostarcza wariantów płyt cegły, kamienia i stali. Shader wybiera teksturę oraz odcień z deterministycznej pozycji wokselu. Pozostałe materiały korzystają z tekstur w `assets/textures/`.
 
 ## Katalog kształtów (etap 2)
 
@@ -144,7 +144,7 @@ Dziura jest na licu ściany i ma około 3 m głębokości.
 
 Materiał, którego poziom nie bierze, daje iskrę i rykoszet. Podłoga nigdy nie pęka. Krzak przy każdym poziomie traci tylko pole 3×3 m.
 
-Zniszczony materiał nie odrasta. Na dnie wybitej objętości zostaje jedna warstwa gruzu: nieregularne kostki około 0,22 m, w kolorze i teksturze zbitego materiału. Czołg przejeżdża taki gruz. Kształt, który stracił podparcie, spada na to dno i też staje się gruzem. Pełny kafelek cegły, kamienia, stali albo krzaka nadal zatrzymuje czołg. Generator nie stawia kafelka bez podłogi albo kafelka pod nim. Niższe kondygnacje muru są pełne, katalog kształtów widać na koronie.
+Zniszczony materiał nie odrasta. Odłamki około 0,22 m rozchodzą się na sąsiednie kafelki i układają w stertę, której środek jest wyższy. Po locie jej woksele trafiają do danych mapy, a chunk łączy je w jedną statyczną siatkę i collider. Czołg przejeżdża po stercie, podnosząc się i pochylając zgodnie z jej wysokością. Kształt, który stracił podparcie, spada i też staje się gruzem. Pełny kafelek cegły, kamienia, stali albo krzaka nadal zatrzymuje czołg. Generator nie stawia kafelka bez podłogi albo kafelka pod nim. Niższe kondygnacje muru są pełne, katalog kształtów widać na koronie.
 
 ## Etap 1 — jak się gra
 
@@ -163,7 +163,7 @@ Na desktopie zostaje emulacja dotyku myszą, więc drążki da się sprawdzić b
 
 Naraz leci jeden pocisk. Limit i krótki cooldown są stałymi, da się je zmienić w jednym miejscu. Pocisk leci prosto, razem z pochyleniem lufy. Linia celowania powtarza ten tor.
 
-Zniszczone kafelki lecą krótko jako ciała Jolt, z obrotem. Jest budżet aktywnych ciał; reszta to tanie odłamki bez fizyki. Fizyka jest tylko lotem. Miejsce, w którym kafelek zostaje, liczą reguły na liczbach całkowitych, te same przy tym samym trafieniu. Gruz kładzie się na dnie wybitej objętości, jedna niska kostka na kolumnę, nigdy jako pełny kafelek muru. Po locie kafelek wraca do danych chunka jako gruz. Gruz nie znika. Drugi strzał widzi te pola już w danych, nawet zanim kostka wizualnie osiądzie, więc dwa wybuchy nie kładą dwóch kafelek w jednym polu.
+Zniszczone kafelki lecą krótko jako ciała Jolt, z obrotem. Jest budżet aktywnych ciał; reszta to tanie odłamki bez fizyki. Fizyka obsługuje lot. Deterministyczny plan na liczbach całkowitych rozkłada gruz na sąsiednich kafelkach, warstwami wyższymi bliżej środka. Po locie kafelki wracają do danych chunka jako gruz, a ich widok i collider są scalone. Gruz nie znika. Drugi strzał widzi pola zarezerwowane przez lecące odłamki już w danych, więc dwa wybuchy nie kładą dwóch kafelek w jednym polu.
 
 Przy strzale i przy trafieniu: błysk z lufy, pył, lekkie trzęsienie kamery. Dźwięku jeszcze nie ma. Jest zaczep `Sound.play`, żeby etap 5 podłączył własne sample bez ruszania miejsc wywołania.
 
@@ -176,3 +176,9 @@ Bonusy w duchu oryginału są zatwierdzone, ale jeszcze ich nie ma: hełm, łopa
 ## Czego ten dokument nie uruchamia
 
 Etap 2 i dalsze nie są zaczęte. Atrapa z napisem „TANKI – etap 0” została zdjęta. Nie wraca.
+
+## Wersja 0.4.0 — wokselowe ściany
+
+Widoczne lica cegły, kamienia i stali dzielą kafelek na siatkę 4×4 powierzchni wokseli. Każdy element wybiera wariant z atlasu `assets/textures/voxel_atlas.png` i dostaje deterministyczne, subtelne zabarwienie z pozycji w mapie. Ściany nadal są dzielone na chunki, a po trafieniu przebudowuje się tylko dotknięty chunk. Krzak ma ciemniejszą krawędź.
+
+Pocisk wycina w ścianie zwężający się, lekko nieregularny krater. Rozmiar zależy od mocy 1/2/3, a zasady odporności materiałów pozostają takie jak wcześniej. Odłamki są małymi ciałami fizycznymi podczas lotu. Po osiądnięciu ich pozycje trafiają do danych mapy jako warstwowa sterta o najwyższym punkcie pośrodku; chunk scala jej widok i collider. Czołg próbuje wysokość sterty oraz pochylenie podwozia podczas jazdy.

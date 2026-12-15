@@ -42,12 +42,14 @@ godot --headless --path . --import
 godot --headless --path . --script res://tests/smoke.gd
 godot --headless --path . --script res://tests/stage1.gd
 godot --headless --path . --script res://tests/bush_drive.gd
+godot --headless --path . --script res://tests/voxel_walls.gd
 mkdir -p build/windows build/web
 godot --headless --path . --export-release "Windows Desktop" build/windows/TANKI.exe
 godot --headless --path . --export-release "Web" build/web/index.html
 ```
 
 `tests/smoke.gd` prints `SMOKE_OK` and exits 0, or writes `SMOKE FAIL` lines and exits 1. `tests/stage1.gd` prints `STAGE1_OK`. Run both after import. A change that breaks import, the arena, Jolt, Forward+, the landscape lock, the single-threaded web preset, or the deterministic rubble rules is not done.
+`tests/voxel_walls.gd` prints `VOXEL_WALLS_OK` and checks chipped shell craters and local chunk rebuilds.
 
 CI (`.github/workflows/ci.yml`) runs that sequence on every push and pull request, uploads the Windows zip and the web folder, and on `main` publishes Pages plus the rolling `latest` prerelease. Do not enable web threads to "fix" a browser check.
 

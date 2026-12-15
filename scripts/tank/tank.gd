@@ -77,6 +77,7 @@ func try_fire() -> void:
 func _physics_process(delta: float) -> void:
 	if not _driving:
 		return
+	_ride_heap(delta)
 	_cooldown = maxf(_cooldown - delta, 0.0)
 	_pitch = clampf(_pitch + _pitch_axis() * Tuning.PITCH_SPEED * delta, Tuning.PITCH_MIN, Tuning.PITCH_MAX)
 	_barrel.rotation.x = _pitch
@@ -177,6 +178,24 @@ func _drive(throttle: float, delta: float) -> void:
 	var nxt := global_position + facing * throttle * Tuning.TANK_SPEED * delta
 	if not _blocked(nxt):
 		global_position = nxt
+		_ride_heap(delta)
+
+
+func _ride_heap(delta: float) -> void:
+	if map == null:
+		return
+	var forward := facing.normalized()
+	var side := Vector3(-forward.z, 0.0, forward.x)
+	var step := 1.15
+	var ahead := map.rubble_surface_height(global_position.x + forward.x * step, global_position.z + forward.z * step)
+	var behind := map.rubble_surface_height(global_position.x - forward.x * step, global_position.z - forward.z * step)
+	var left := map.rubble_surface_height(global_position.x - side.x * step, global_position.z - side.z * step)
+	var right := map.rubble_surface_height(global_position.x + side.x * step, global_position.z + side.z * step)
+	var center := map.rubble_surface_height(global_position.x, global_position.z)
+	var blend := clampf(delta * 14.0, 0.0, 1.0)
+	global_position.y = lerpf(global_position.y, center, blend)
+	rotation.x = lerpf(rotation.x, atan2(ahead - behind, step * 2.0), blend)
+	rotation.z = lerpf(rotation.z, atan2(left - right, step * 2.0), blend)
 
 
 func _yaw_of(heading: int) -> float:
