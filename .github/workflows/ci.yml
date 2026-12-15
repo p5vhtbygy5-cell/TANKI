@@ -86,6 +86,9 @@ jobs:
       - name: Voxel wall regressions
         run: godot --headless --path . --script res://tests/voxel_walls.gd
 
+      - name: Voxel rendering regressions
+        run: godot --headless --path . --script res://tests/voxel_rendering.gd
+
       - name: Export Windows
         run: |
           set -euo pipefail

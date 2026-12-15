@@ -15,7 +15,7 @@ const TILE_MAX := ARENA_BLOCKS * TILES_PER_BLOCK - 1
 const HEIGHT_MAX := 12 * TILES_PER_BLOCK - 1
 const CHUNK_TILES := 24
 ## Visual height of a rubble tile, as a fraction of TILE_SIZE. Heaps stay low.
-const RUBBLE_HEIGHT := 0.22
+const RUBBLE_HEIGHT := 0.28
 ## Stored tile byte for a rubble cube of a material: RUBBLE_MARK + material.
 const RUBBLE_MARK := 16
 const HOLE_DEPTH := 3

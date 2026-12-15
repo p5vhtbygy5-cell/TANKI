@@ -85,9 +85,16 @@ static func _mesh_direction(
 				if kind != type_id:
 					continue
 				var rubble := _is_rubble_raw(raw)
+				var adjacent := _at(volume, dims, cell + normal)
+				var adjacent_solid := adjacent != WorldMap.Type.EMPTY
+				var adjacent_rubble := _is_rubble_raw(adjacent)
+				# Both wall voxels and settled rubble occlude their shared face.
+				# Keep the interface visible when a normal wall meets the smaller
+				# rubble cubes, so their scale remains readable.
+				if adjacent_solid and rubble == adjacent_rubble:
+					continue
 				if type_id == WorldMap.Type.FLOOR and not rubble:
-					var beside := _at(volume, dims, cell + normal)
-					if beside != WorldMap.Type.EMPTY and not _is_rubble_raw(beside):
+					if adjacent_solid and not adjacent_rubble:
 						continue
 				mask[u * v_size + v] = 2 if rubble else 1
 		var used := PackedByteArray()
@@ -182,6 +189,9 @@ static func _emit_quad(
 	var seed := WorldMap.hash4(world_cell.x, world_cell.y, world_cell.z, type_id * 31 + _salt(normal))
 	var tint := 0.9 + float(seed % 21) / 100.0
 	var atlas_uv := _atlas_uv(type_id, normal, seed)
+	if rubble_quad:
+		_emit_rubble_voxels(points, world_n, tile_size, tint, verts, normals, colors, uvs, indices)
+		return
 	for i in 4:
 		var shade: float = (0.45 + 0.55 * (ao_values[i] / 3.0)) * tint
 		verts.append(points[i])
@@ -189,6 +199,50 @@ static func _emit_quad(
 		colors.append(Color(shade, shade, shade))
 		uvs.append(atlas_uv[i])
 	indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+
+static func _emit_rubble_voxels(
+	points: Array[Vector3],
+	normal: Vector3,
+	tile_size: float,
+	tint: float,
+	verts: PackedVector3Array,
+	normals: PackedVector3Array,
+	colors: PackedColorArray,
+	uvs: PackedVector2Array,
+	indices: PackedInt32Array,
+) -> void:
+	# A map rubble entry occupies a 1 m kafelek. Render it as a 3x3 layer of
+	# chunky, nearly 0.3 m cubes; this gives the tank a continuous-enough heap
+	# while preserving the original deterministic coarse-grid placement.
+	var span := points[0].distance_to(points[1])
+	var across := 3 if span > 0.7 else 1
+	var vertical := 3 if points[0].distance_to(points[3]) > 0.7 else 1
+	var side_a := points[1] - points[0]
+	var side_b := points[3] - points[0]
+	var inset := 0.008 * tile_size
+	for a in across:
+		for b in vertical:
+			var a0 := float(a) / across + inset / maxf(side_a.length(), 0.001)
+			var a1 := float(a + 1) / across - inset / maxf(side_a.length(), 0.001)
+			var b0 := float(b) / vertical + inset / maxf(side_b.length(), 0.001)
+			var b1 := float(b + 1) / vertical - inset / maxf(side_b.length(), 0.001)
+			var p0 := points[0] + side_a * a0 + side_b * b0
+			var p1 := points[0] + side_a * a1 + side_b * b0
+			var p2 := points[0] + side_a * a1 + side_b * b1
+			var p3 := points[0] + side_a * a0 + side_b * b1
+			if side_a.cross(side_b).dot(normal) < 0.0:
+				var swap := p1
+				p1 = p3
+				p3 = swap
+			var base := verts.size()
+			for p in [p0, p1, p2, p3]:
+				verts.append(p)
+				normals.append(normal)
+				var shade := (0.45 + 0.55 * (float(a % 2 + b % 2 + 1) / 3.0)) * tint
+				colors.append(Color(shade, shade, shade))
+				uvs.append(Vector2.ZERO)
+			indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
 
 
 static func _atlas_uv(type_id: int, _normal: Vector3i, _seed: int) -> Array[Vector2]:
@@ -213,7 +267,7 @@ static func _rubble_pos(grid: Vector3i, normal: Vector3, tile_size: float) -> Ve
 	var solid := g - normal * 0.5
 	var tile := Vector3(floorf(solid.x), floorf(solid.y), floorf(solid.z))
 	var h := WorldMap.hash4(int(tile.x), int(tile.y), int(tile.z), 19)
-	var span := 0.46 + 0.36 * float(h % 5) / 4.0
+	var span := 0.94
 	var ox := float(WorldMap.idiv(h, 5) % 7) / 7.0 * (1.0 - span)
 	var oz := float(WorldMap.idiv(h, 35) % 7) / 7.0 * (1.0 - span)
 	var local := g - tile

@@ -429,8 +429,8 @@ func _check_mesh(failures: PackedStringArray) -> void:
 		Vector3i(0, 4, 0): WorldMap.Type.BRICK,
 	}
 	var pair := _mesh(stacked)
-	if _index_count(pair) != 72:
-		failures.append("stacked atlas-mapped tiles meshed %d indices, expected 72" % _index_count(pair))
+	if _index_count(pair) != 60:
+		failures.append("stacked atlas-mapped tiles meshed %d indices, expected 60 after shared-face culling" % _index_count(pair))
 	var inset := false
 	var tile_verts: PackedVector3Array = one.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	for vert in tile_verts:

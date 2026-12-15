@@ -26,6 +26,12 @@ var _flush_queued := false
 var _sway_tanks := PackedVector4Array()
 var rebuild_count := 0
 var last_rebuilt: Array[Vector3i] = []
+var last_rebuild_mesh_ms := 0.0
+var last_rebuild_collision_ms := 0.0
+var last_mesh_vertices := 0
+var mesh_build_total_ms := 0.0
+var collision_build_total_ms := 0.0
+var mesh_vertices_total := 0
 
 
 func _ready() -> void:
@@ -87,6 +93,8 @@ func _flush() -> void:
 
 
 func _rebuild(index: Vector3i) -> void:
+	var rebuild_started := Time.get_ticks_usec()
+	last_mesh_vertices = 0
 	rebuild_count += 1
 	_free_chunk(index)
 	var origin := _origin(index)
@@ -98,22 +106,32 @@ func _rebuild(index: Vector3i) -> void:
 	var dims := size + Vector3i(2, 2, 2)
 	var volume := PackedByteArray()
 	volume.resize(dims.x * dims.y * dims.z)
+	var present_types: Dictionary = {}
 	for z in dims.z:
 		for y in dims.y:
 			for x in dims.x:
 				var world: Vector3i = origin + Vector3i(x - 1, y - 1, z - 1)
-				volume[ChunkMesher.volume_index(dims, x, y, z)] = map.mesh_sample(world)
+				var raw := map.mesh_sample(world)
+				volume[ChunkMesher.volume_index(dims, x, y, z)] = raw
+				if raw != WorldMap.Type.EMPTY:
+					present_types[ChunkMesher._kind_of(raw)] = true
 	var mesh := ArrayMesh.new()
 	var collision_mesh := ArrayMesh.new()
 	for type_id in _TYPES:
+		if not present_types.has(type_id):
+			continue
 		var part := ChunkMesher.build_from_volume(volume, dims, origin, size, type_id, WorldMap.TILE_SIZE)
 		if part == null:
 			continue
 		var surface_arrays: Array = part.surface_get_arrays(0)
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface_arrays)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, _material(type_id))
+		last_mesh_vertices += (surface_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 		if type_id != WorldMap.Type.BUSH:
 			collision_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface_arrays)
+	last_rebuild_mesh_ms = float(Time.get_ticks_usec() - rebuild_started) / 1000.0
+	mesh_build_total_ms += last_rebuild_mesh_ms
+	mesh_vertices_total += last_mesh_vertices
 	if mesh.get_surface_count() == 0:
 		return
 	var instance := MeshInstance3D.new()
@@ -125,7 +143,10 @@ func _rebuild(index: Vector3i) -> void:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	var shape_node := CollisionShape3D.new()
+	var collision_started := Time.get_ticks_usec()
 	shape_node.shape = collision_mesh.create_trimesh_shape() if collision_mesh.get_surface_count() > 0 else null
+	last_rebuild_collision_ms = float(Time.get_ticks_usec() - collision_started) / 1000.0
+	collision_build_total_ms += last_rebuild_collision_ms
 	body.add_child(shape_node)
 	var chunk_nodes: Array = [instance]
 	if shape_node.shape != null:
