@@ -4,7 +4,6 @@ extends RefCounted
 ## `build` samples a callable once into a padded volume, then the hot loop
 ## reads that volume. Callers that already have a volume use `build_from_volume`.
 
-
 static func volume_index(dims: Vector3i, x: int, y: int, z: int) -> int:
 	return x + dims.x * (y + dims.y * z)
 
@@ -32,6 +31,7 @@ static func build_from_volume(
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
 	var directions: Array[Vector3i] = [
 		Vector3i(1, 0, 0), Vector3i(-1, 0, 0),
@@ -40,7 +40,7 @@ static func build_from_volume(
 	]
 	var volume_origin := origin - Vector3i.ONE
 	for normal in directions:
-		_mesh_direction(volume, dims, volume_origin, size, type_id, tile_size, normal, verts, normals, colors, indices)
+		_mesh_direction(volume, dims, volume_origin, size, type_id, tile_size, normal, verts, normals, colors, uvs, indices)
 	if indices.is_empty():
 		return null
 	var arrays: Array = []
@@ -48,6 +48,7 @@ static func build_from_volume(
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -65,6 +66,7 @@ static func _mesh_direction(
 	verts: PackedVector3Array,
 	normals: PackedVector3Array,
 	colors: PackedColorArray,
+	uvs: PackedVector2Array,
 	indices: PackedInt32Array,
 ) -> void:
 	var axis := _axis(normal)
@@ -113,7 +115,7 @@ static func _mesh_direction(
 				for uu in height:
 					for vv in width:
 						used[(u + uu) * v_size + v + vv] = 1
-				_emit_quad(volume, dims, volume_origin, axis, slice, u_axis, v_axis, u, v, height, width, normal, tile_size, type_id, mask[start] == 2, verts, normals, colors, indices)
+				_emit_quad(volume, dims, volume_origin, axis, slice, u_axis, v_axis, u, v, height, width, normal, tile_size, type_id, mask[start] == 2, verts, normals, colors, uvs, indices)
 
 
 static func _emit_quad(
@@ -135,6 +137,7 @@ static func _emit_quad(
 	verts: PackedVector3Array,
 	normals: PackedVector3Array,
 	colors: PackedColorArray,
+	uvs: PackedVector2Array,
 	indices: PackedInt32Array,
 ) -> void:
 	var outward := slice + 1 + (1 if normal[axis] > 0 else 0)
@@ -147,32 +150,52 @@ static func _emit_quad(
 	var p0 := Vector3(volume_origin + c0) * tile_size
 	var p1 := Vector3(volume_origin + c1) * tile_size
 	var p2 := Vector3(volume_origin + c2) * tile_size
+	var p3 := Vector3(volume_origin + c3) * tile_size
 	# Godot front faces are clockwise when seen from outside. A positive
 	# cross points the opposite way, so that order is flipped.
 	if (p1 - p0).cross(p2 - p0).dot(world_n) > 0.0:
 		corners = [c0, c3, c2, c1]
-	var qmin := corners[0]
-	var qmax := corners[0]
+	var points: Array[Vector3] = []
 	for corner in corners:
-		qmin = qmin.min(corner)
-		qmax = qmax.max(corner)
-	var base := verts.size()
-	var cell := _compose(axis, slice, u_axis, u, v_axis, v)
-	var world_cell := (volume_origin + Vector3i.ONE) + cell
-	var variation := 0.9 + 0.1 * float(WorldMap.hash4(world_cell.x, world_cell.y, world_cell.z, _salt(normal)) % 8) / 8.0
-	for i in 4:
-		var ao := _vertex_ao(volume, dims, corners[i], normal, qmin, qmax)
-		var grid: Vector3i = volume_origin + corners[i]
+		var grid: Vector3i = volume_origin + corner
 		var pos := Vector3(grid) * tile_size
 		if rubble_quad:
 			pos = _rubble_pos(grid, world_n, tile_size)
 		elif type_id != WorldMap.Type.FLOOR:
 			pos = _inset_pos(grid, world_n, tile_size)
-		verts.append(pos)
+		points.append(pos)
+	p0 = points[0]
+	p1 = points[1]
+	p2 = points[2]
+	p3 = points[3]
+	var qmin := corners[0]
+	var qmax := corners[0]
+	for corner in corners:
+		qmin = qmin.min(corner)
+		qmax = qmax.max(corner)
+	var cell := _compose(axis, slice, u_axis, u, v_axis, v)
+	var world_cell := (volume_origin + Vector3i.ONE) + cell
+	var ao_values := PackedFloat32Array()
+	for i in 4:
+		ao_values.append(_vertex_ao(volume, dims, corners[i], normal, qmin, qmax))
+	var base := verts.size()
+	var seed := WorldMap.hash4(world_cell.x, world_cell.y, world_cell.z, type_id * 31 + _salt(normal))
+	var tint := 0.9 + float(seed % 21) / 100.0
+	var atlas_uv := _atlas_uv(type_id, normal, seed)
+	for i in 4:
+		var shade: float = (0.45 + 0.55 * (ao_values[i] / 3.0)) * tint
+		verts.append(points[i])
 		normals.append(world_n)
-		var shade: float = (0.45 + 0.55 * (ao / 3.0)) * variation
 		colors.append(Color(shade, shade, shade))
+		uvs.append(atlas_uv[i])
 	indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+
+static func _atlas_uv(type_id: int, _normal: Vector3i, _seed: int) -> Array[Vector2]:
+	if type_id == WorldMap.Type.BRICK or type_id == WorldMap.Type.STONE or type_id == WorldMap.Type.STEEL:
+		# Fragment shader divides a kafelek face into a 4×4 field of atlas plates.
+		return [Vector2.ZERO, Vector2(0.0, 1.0), Vector2.ONE, Vector2(1.0, 0.0)]
+	return [Vector2.ZERO, Vector2.DOWN, Vector2.ONE, Vector2.RIGHT]
 
 
 static func _kind_of(raw: int) -> int:
@@ -196,7 +219,7 @@ static func _rubble_pos(grid: Vector3i, normal: Vector3, tile_size: float) -> Ve
 	var local := g - tile
 	var out := Vector3(
 		tile.x + ox + local.x * span,
-		tile.y + 0.02 + local.y * WorldMap.RUBBLE_HEIGHT,
+		WorldMap.FLOOR_TOP + 0.02 + (tile.y - WorldMap.FLOOR_TOP + local.y) * WorldMap.RUBBLE_HEIGHT,
 		tile.z + oz + local.z * span,
 	)
 	return out * tile_size

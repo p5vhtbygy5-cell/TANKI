@@ -83,6 +83,9 @@ jobs:
       - name: Bush gameplay regressions
         run: godot --headless --path . --script res://tests/bush_drive.gd
 
+      - name: Voxel wall regressions
+        run: godot --headless --path . --script res://tests/voxel_walls.gd
+
       - name: Export Windows
         run: |
           set -euo pipefail
